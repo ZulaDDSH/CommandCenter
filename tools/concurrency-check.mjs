@@ -16,7 +16,7 @@ assert.deepEqual(modelCounts(rows, 'codex'), [{ model: 'model-a', count: 10 }, {
 const summary = budgetSummary({ providers: { codex: { enabled: true, installed: true, running: 11, max: 10, modelCounts: modelCounts(rows, 'codex'), windows: [], note: '' } } });
 assert.match(summary, /model-a 10, model-b 1/);
 assert.equal(modelSlots([...rows, { status: 'running', ranOn: 'codex' }], 'codex', 'model-b'), 2);
-assert.equal(validate({ maxParallel: { codex: 10, claude: 10 }, maxClis: 10 }).maxParallel.codex, 10);
-assert.throws(() => validate({ maxParallel: { codex: 11 } }));
-assert.throws(() => validate({ maxClis: 11 }));
+assert.equal(validate({ maxParallel: { codex: 30, claude: 30 }, maxClis: 30 }).maxParallel.codex, 30);
+assert.throws(() => validate({ maxParallel: { codex: 31 } }));
+assert.throws(() => validate({ maxClis: 31 }));
 assert.throws(() => validate({ maxParallel: { antigravity: 2 } }));
