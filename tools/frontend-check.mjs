@@ -142,6 +142,10 @@ try {
       if (tab === 'home') {
         assert.equal(await page.locator('.home-metrics,.home-panel').count(), 0);
         await page.getByText('Example session', { exact: true }).waitFor({ state: 'visible' });
+        await page.getByRole('button', { name: /Example session/ }).focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#view:not([hidden])').waitFor({ state: 'visible' });
+        await page.locator('#vclose').click();
         await page.getByText('Session updates alone do not prove a process is running.').waitFor({ state: 'visible' });
         await page.getByText('Example board note').waitFor({ state: 'visible' });
         const trigger = page.getByRole('button', { name: 'Model usage' });

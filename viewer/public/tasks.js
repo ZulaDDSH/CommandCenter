@@ -76,7 +76,7 @@ PAGES.home=async el=>{
    +'<button type="button" class="home-link" data-tk="tab" data-t="setup"><span><b>Setup</b><small>Manage providers and preferences</small></span><span aria-hidden="true">→</span></button></div>'
    +'<div class="tk-h">Recent session activity '+btn('tab','View all','',' data-t="sessions"')+'</div><div class="m">Session updates alone do not prove a process is running.</div>'
    +sessionWarnings.map(s=>'<div class="tk-warn">'+esc(s.title)+'</div>').join('')
-   +(recent.length?'<div class="tk-rows">'+recent.map(s=>'<div class="tk-row">'+badge(s.provider)+'<span class="tk-rt">'+esc(s.title||s.id)+'</span><span class="m">'+esc(s.live||'')+'</span></div>').join('')+'</div>':'<div class="tk-empty">'+(Array.isArray(sessions)?'No recent session updates.':'Could not load sessions.')+'</div>')
+   +(recent.length?'<div class="tk-rows">'+recent.map(s=>'<button type="button" class="tk-row" data-tk="open" data-p="'+esc(s.provider)+'" data-id="'+esc(s.id)+'">'+badge(s.provider)+'<span class="tk-rt">'+esc(s.title||s.id)+'</span><span class="m">'+esc(s.live||'')+'</span></button>').join('')+'</div>':'<div class="tk-empty">'+(Array.isArray(sessions)?'No recent session updates.':'Could not load sessions.')+'</div>')
    +'<div class="tk-h">Latest board notes '+btn('tab','Open Director','',' data-t="director"')+'</div>'
    +(notes.length?notes.map(n=>'<div class="note"><div class="m"><b>'+esc(n.from)+'</b></div><div class="t">'+md(String(n.text||'').slice(0,300))+'</div></div>').join(''):'<div class="tk-empty">'+(Array.isArray(board)?'No notes yet.':'Could not load board notes.')+'</div>')+usageDrawer(budget)+'</div>';
   put(el,'home','hm-root',html);
