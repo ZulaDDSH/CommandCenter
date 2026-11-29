@@ -295,9 +295,12 @@ try {
         await page.locator('.srow[data-id="finished-25"] [data-session-select]').check();
         assert.match(await page.locator('[data-archive-selected]').innerText(), /2/);
         const dialogs = [];
-        page.on('dialog', async d => { dialogs.push(d.message()); await d.accept(); });
+        let alertAccepted;
+        const archiveAlert = new Promise(resolve => { alertAccepted = resolve; });
+        page.on('dialog', async d => { dialogs.push(d.message()); await d.accept(); if (d.type() === 'alert') alertAccepted(); });
         await page.locator('[data-archive-selected]').click();
         await page.waitForFunction(() => document.querySelector('[data-archive-selected]')?.textContent.includes('(1)'));
+        await Promise.race([archiveAlert, new Promise((_, reject) => setTimeout(() => reject(new Error('Archive failure alert did not appear')), 10000).unref())]);
         assert.deepEqual([...archiveRequests].sort(), ['finished-0', 'finished-25']);
         assert.ok(archivedFixture.has('finished-25'));
         assert.ok(!archivedFixture.has('finished-0'));
