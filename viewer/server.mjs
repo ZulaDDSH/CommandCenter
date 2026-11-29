@@ -11,6 +11,7 @@ import { createAutoDispatcher, autoDispatchRoute, callReviewMcpTool } from '../l
 import { rawLists as sessionLists, details as sessionDetails } from '../lib/sessions.mjs';
 import { capRows, decorate, decorateOne, enrichSession, freebuffEnded, metaFor } from '../lib/session-meta.mjs';
 import { sessionOrigin, sessionTaskResolver } from '../lib/session-origin.mjs';
+import { repositories, history as commitHistory } from '../lib/commit-history.mjs';
 import * as tasks from '../lib/tasks.mjs';
 import * as setup from '../lib/setup.mjs';
 import { listModels } from '../lib/models.mjs';
@@ -567,6 +568,17 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/diff') return send(res, 200, fileDiff(q('slug'), q('file')), 'text/plain; charset=utf-8');
     if (u.pathname === '/sessions') return send(res, 200, allSessions());
+    if (u.pathname === '/commit-history') {
+      const repos = await repositories(tasks.list());
+      const key = q('repo');
+      if (!key) return send(res, 200, { repositories: repos.map(({ key, dir }) => ({ key, dir })) });
+      const repo = repos.find(r => r.key === key);
+      if (!repo) return send(res, 404, { error: 'Repository is no longer available.' });
+      const page = Number(q('page') || 0);
+      if (!Number.isSafeInteger(page) || page < 0 || page > 1000000) return send(res, 400, { error: 'Invalid page.' });
+      try { return send(res, 200, await commitHistory(repo, tasks.list(), page)); }
+      catch (e) { return send(res, 500, { error: `Could not read commit history: ${e.message}` }); }
+    }
     if (u.pathname === '/team-feed') return send(res, 200, teamFeed());
     if (u.pathname === '/session') {
       const p = q('p'), fn = Object.hasOwn(sessionDetails, p) ? sessionDetails[p] : null;
