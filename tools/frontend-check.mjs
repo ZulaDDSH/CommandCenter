@@ -20,7 +20,7 @@ let autoDispatch = { enabled: false, queueCount: 2, activeCount: 3, escalatedCou
 let orch = { orchestrator: { mode: 'orchestrated', provider: 'codex' }, team: [], workerModels: {}, efforts: { codex: ['low', 'high'] } };
 let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Fix PR example/repo#12', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
 const initialTeamItems = teamItems.map(item => ({ ...item }));
-let pendingRepoStatus = 'checking';
+let pendingRepoStatus = 'checking', delaySpawn = false, spawnResponded = false, spawnReceived = 0;
 const reply = pathname => ({
   '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [{ from: 'director', text: 'Example board note', at: stamp }],
   '/tasks': { tasks: [task, runningTask], dispatcher: { lastTick: now } },
@@ -94,6 +94,11 @@ const server = http.createServer((req, res) => {
     const body = p === 'route' ? { provider: 'codex', model: 'example-model', why: 'Available' } : p === 'fbmodels' ? { rows: [] } : { today: { left: '20:00', limit: 24 }, month: { left: 0, limit: 0 }, open: [], fetchedAt: now };
     res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(body));
   }
+  if (url.pathname === '/spawn-check' && delaySpawn) {
+    spawnReceived++;
+    setTimeout(() => { spawnResponded = true; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(reply('/spawn-check'))); }, 4000);
+    return;
+  }
   const body = reply(url.pathname);
   if (body !== undefined) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(body)); }
   const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -124,7 +129,7 @@ try {
       if (index) await page.locator('#prov').evaluate(el => { el.scrollTop = el.scrollHeight; });
       if (tab === 'sessions') {
         await page.route('**/sessions', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); }, { times: 1 });
-        await page.route('**/spawn-check', async route => { await new Promise(resolve => setTimeout(resolve, 4000)); await route.continue(); }, { times: 1 });
+        delaySpawn = true; spawnResponded = false; spawnReceived = 0;
       }
       if (width <= 700) await page.locator('#mobile-nav').selectOption(tab);
       else await page.locator(`#tabs [data-t="${tab}"]`).click();
@@ -134,6 +139,11 @@ try {
         assert.equal(await page.locator('.disprovals-page').count(), 0);
       }
       await page.locator(selector).waitFor({ state: 'visible' });
+      if (tab === 'sessions') {
+        assert.ok(spawnReceived > 0, 'The optional spawn request was delayed');
+        assert.equal(spawnResponded, false, 'Sessions should render before optional spawn details');
+        delaySpawn = false;
+      }
       if (tab === 'ext') await page.locator('.ext .xsec').first().waitFor({ state: 'visible' });
       if (tab === 'debug') await page.locator('#pg-dbody .pg-tbl').first().waitFor({ state: 'visible' });
       assert.equal(await page.locator('#prov').evaluate(el => el.scrollTop), 0, `${tab} should open at the top`);
