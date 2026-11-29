@@ -286,7 +286,7 @@ async function runDebug(root) {
 }
 PAGES.debug = async el => {
   if (!mine(el, 'pg-debug')) {
-    el.innerHTML = `<div class="pg" id="pg-debug"><h2>Debug</h2><p class="pg-hint">Checks that everything the Command Center needs is in place. Each failing row says how to fix it.</p>
+    el.innerHTML = `<div class="pg" id="pg-debug"><div class="cc-pagehead"><div><h2>Debug</h2><p class="cc-lead">Check connections and inspect task output when something goes wrong.</p></div></div>
 <div class="pg-row"><button class="pill" data-run-debug="1">Run checks</button><button class="pill" data-copy-all="1">Copy all as text</button><span id="pg-dst"></span></div><div id="pg-dbody">${dlast ? debugHtml(dlast) : ''}</div><section class="debug-logs"><h3>Task logs</h3><p class="pg-hint">Recent output may contain sensitive information. Review it before sharing.</p><div class="pg-row"><label for="pg-log-task">Task</label><select id="pg-log-task"><option value="">Loading tasks...</option></select><button class="pill" data-refresh-logs>Refresh</button></div><pre id="pg-log-output">Choose a task to view its recent output.</pre></section></div>`;
     const root = el.firstElementChild;
     root.addEventListener('click', e => {
@@ -431,9 +431,9 @@ PAGES.guide = async el => {
   try { const r = await fetch('/ai-guide'); if (r.ok) { aiText = await r.text(); aiHtml = mdToHtml(aiText); } } catch {}
   if (tab !== 'guide') return;
   const secs = guideSections(s);
-  el.innerHTML = `<div class="pg pg-guide" id="pg-guide"><div class="cc-pagehead"><div><div class="cc-eyebrow">LEARN / COMMAND CENTER</div><h2>How can we help?</h2><p class="cc-lead">Pick a topic and get just the steps you need.</p></div></div>
+  el.innerHTML = `<div class="pg pg-guide" id="pg-guide"><div class="cc-pagehead"><div><h2>How can we help?</h2><p class="cc-lead">Pick a topic and get just the steps you need.</p></div></div>
 <div class="guide-layout"><div class="guide-nav" role="navigation" aria-label="Guide topics"><b>ON THIS PAGE</b>${secs.map(([id, t]) => `<button type="button" data-go="pg-s-${id}">${esc(t)}</button>`).join('')}<button type="button" data-go="pg-part2">Guide for agents</button></div>
-<div class="guide-content"><div class="guide-start"><div class="cc-eyebrow">QUICK START</div><h3>From an idea to a result</h3><div class="guide-steps"><span><b>1</b> Connect an agent in Setup</span><span><b>2</b> Give the Director a goal</span><span><b>3</b> Follow work in Sessions</span></div></div>
+<div class="guide-content"><div class="guide-start"><h3>From an idea to a result</h3><div class="guide-steps"><span><b>1</b> Connect an agent in Setup</span><span><b>2</b> Give the Director a goal</span><span><b>3</b> Follow work in Sessions</span></div></div>
 <h3 class="guide-label">Explore the guide</h3>${secs.map(([id, t, h], i) => `<details class="guide-topic" id="pg-s-${id}"${i === 0 ? ' open' : ''}><summary><span>${esc(t)}</span><small>Read topic</small></summary><div class="guide-body">${h}</div></details>`).join('')}
 <details class="guide-topic" id="pg-part2"><summary><span>Guide for agents</span><small>Technical reference</small></summary><div class="guide-body"><p class="pg-hint">Agents can fetch the same text from <code>/ai-guide</code>.</p><div class="pg-row"><button class="pill" data-copy-ai="1">Copy agent guide</button></div><div class="pg-ai">${aiHtml}</div></div></details></div></div></div>`;
   el.firstElementChild.addEventListener('click', e => {
