@@ -3,7 +3,7 @@ let lastSig='';let query='',qraw='',filter='all',page=0,banner=null,sendingAll=f
 const PAGE_SIZE=25;const openedEv=new Set();
 const day=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const get=async u=>{try{const r=await fetch(u);return r.ok?await r.json():null}catch(e){return null}};
-const canSend=r=>!r.postedToPr&&Boolean(r.repo&&r.pr&&r.findingId);
+const canSend=r=>!r.postedToPr&&Boolean(r.repo&&r.pr&&/\b(?:[A-Z]-)?F\d+\b/i.test(r.findingId||''));
 const statusOf=r=>r.postedToPr?'sent':canSend(r)?'ready':'nolink';
 
 function fmtProse(s){
