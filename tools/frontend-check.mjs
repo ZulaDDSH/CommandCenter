@@ -117,8 +117,13 @@ try {
     const pages = [['home', '#hm-root'], ['director', '#dr-root'], ['disprovals', '.dp-card'], ['sessions', '.session-table-wrap'], ['graph', '.cg-page'], ['archive', '.archive'], ['ext', '.ext'], ['guide', '#pg-guide'], ['debug', '#pg-debug'], ['setup', '#pg-setup']];
     for (const [index, [tab, selector]] of pages.entries()) {
       if (index) await page.locator('#prov').evaluate(el => { el.scrollTop = el.scrollHeight; });
+      if (tab === 'sessions') await page.route('**/sessions', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); }, { times: 1 });
       if (width <= 700) await page.locator('#mobile-nav').selectOption(tab);
       else await page.locator(`#tabs [data-t="${tab}"]`).click();
+      if (tab === 'sessions') {
+        await page.locator('[data-page-loading]').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('.disprovals-page').count(), 0);
+      }
       await page.locator(selector).waitFor({ state: 'visible' });
       if (tab === 'ext') await page.locator('.ext .xsec').first().waitFor({ state: 'visible' });
       if (tab === 'debug') await page.locator('#pg-dbody .pg-tbl').first().waitFor({ state: 'visible' });

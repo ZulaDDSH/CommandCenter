@@ -82,7 +82,7 @@ window.PAGES={};
 function prov(){if(tab!=='freebuff')PAGES[tab]?.($('prov'))}
 function setTab(t){const changed=tab!==t;tab=t;mobileNav.value=t==='freebuff'?'sessions':t;try{localStorage.setItem('cc-tab',t)}catch(e){}
  document.body.classList.toggle('other',t!=='freebuff');
- if(changed)$('prov').scrollTop=0;
+ if(changed){$('prov').scrollTop=0;if(t!=='freebuff')$('prov').innerHTML='<div class="empty" role="status" data-page-loading>Loading...</div>'};
   if(data.length){const v=shown();if(v.length&&!v.some(x=>x.slug===sel)){sel=v[0].slug;feed()}list();header()}document.querySelectorAll('#tabs a').forEach(a=>{const active=a.dataset.t===(t==='freebuff'?'sessions':t);a.classList.toggle('on',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});prov()}
 mobileNav.onchange=()=>setTab(mobileNav.value);
 $('tabs').onclick=e=>{const a=e.target.closest('[data-t]');if(a)setTab(a.dataset.t)};
