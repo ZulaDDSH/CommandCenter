@@ -356,6 +356,7 @@ function teamFeed() {
   return { items: items.slice(0, 120), counts: { total: items.length, board: notes.length, tasks: recentTasks.length } };
 }
 
+const postingDisprovals = new Set();
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), q = k => u.searchParams.get(k) ?? '';
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) return send(res, 421, 'wrong host', 'text/plain');
@@ -429,12 +430,14 @@ http.createServer(async (req, res) => {
       if (short) return { repo: SHORTHAND_REPOS[short[1].toLowerCase()] || '', pr: Number(short[2]) };
       return { repo: '', pr: 0 };
     };
-    const postDisprovalToPr = async rec => {
+    const postDisprovalToPr = async (rec, checkpoint = () => {}) => {
       const tags = expandTags(rec.findingId);
       if (!rec.repo || !rec.pr || !tags.length) throw new Error('repo, pr, and a valid finding tag (e.g. A-F1) are required to post to PR');
       const summary = rec.howDisproved.replace(/\s+/g, ' ').slice(0, 260);
-      let url = '';
+      let url = rec.prCommentUrl || '';
+      const completed = new Set(rec.postedTags || []);
       for (const tag of tags) {
+        if (completed.has(tag)) continue;
         const out = await callReviewMcpTool('review_post_disproval', {
           repo: rec.repo,
           number: Number(rec.pr),
@@ -443,6 +446,8 @@ http.createServer(async (req, res) => {
           evidence: rec.evidence ? rec.evidence.slice(0, 1500) : '',
         });
         if (out?.url) url = String(out.url);
+        completed.add(tag);
+        checkpoint([...completed], url);
       }
       return url;
     };
@@ -461,7 +466,7 @@ http.createServer(async (req, res) => {
       const file = path.join(ROOT, 'state', 'disprovals.jsonl');
       let rows = [];
       try { rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
-      const byId = new Map(rows.map(r => [r.id, r]));
+      const known = new Set(rows.flatMap(r => [r.id, r.sourceKey]).filter(Boolean));
       try {
         for (const fn of fs.readdirSync(REPORTS()).filter(f => f.endsWith('.md'))) {
           const fp = path.join(REPORTS(), fn);
@@ -475,7 +480,8 @@ http.createServer(async (req, res) => {
             const ref = lineRef.pr ? lineRef : docRef;
             const fid = line.match(/\b([A-Z]-)?F\d+\b/)?.[0] ?? '';
             const key = `${fn}:${fid}:${line.slice(0, 40)}`;
-            if (byId.has(key) || rows.some(r => r.sourceKey === key)) continue;
+            if (known.has(key)) continue;
+            known.add(key);
             rows.push({
               id: key,
               sourceKey: key,
@@ -495,35 +501,26 @@ http.createServer(async (req, res) => {
       return rows;
     };
     if (u.pathname === '/disprovals/post-all' && req.method === 'POST') {
-      const all = loadDisprovals();
-      const targets = all.filter(r => !r.postedToPr && r.repo && r.pr && expandTags(r.findingId).length > 0);
-      const updates = [];
-      const results = [];
-      for (const rec of targets) {
-        try {
-          const url = await postDisprovalToPr(rec);
-          const updated = { ...rec, postedToPr: true, prCommentUrl: url, postedAt: new Date().toISOString() };
-          updates.push(updated);
-          results.push({ id: rec.id, ok: true, url });
-        } catch (e) {
-          results.push({ id: rec.id, ok: false, error: String(e?.message ?? e).slice(0, 200) });
-        }
-      }
-      if (updates.length) saveDisprovalUpdates(updates);
-      const posted = results.filter(r => r.ok).length;
-      return send(res, 200, { total: targets.length, posted, failed: targets.length - posted, results });
+      return send(res, 410, { error: 'Select and send reviewed disprovals from the Disprovals page.' });
     }
     if (u.pathname === '/disprovals/post' && req.method === 'POST') {
       let b;
       try { b = JSON.parse((await readBody(req, 8000)).trim() || '{}'); } catch { return send(res, 400, { error: 'invalid json' }); }
+      if (postingDisprovals.has(b.id)) return send(res, 409, { error: 'This disproval is already being sent.' });
       const rec = loadDisprovals().find(r => r.id === b.id);
       if (!rec) return send(res, 404, { error: 'disproval not found' });
+      if (rec.postedToPr) return send(res, 409, { error: 'This disproval was already sent.' });
+      postingDisprovals.add(b.id);
       try {
-        const url = await postDisprovalToPr(rec);
+        const url = await postDisprovalToPr(rec, (postedTags, prCommentUrl) => {
+          Object.assign(rec, { postedTags, prCommentUrl });
+          saveDisprovalUpdates([rec]);
+        });
         const updated = { ...rec, postedToPr: true, prCommentUrl: url, postedAt: new Date().toISOString() };
         saveDisprovalUpdates([updated]);
         return send(res, 200, updated);
       } catch (e) { return send(res, 500, { error: String(e?.message ?? e).slice(0, 300) }); }
+      finally { postingDisprovals.delete(b.id); }
     }
     if (u.pathname === '/disprovals' && req.method === 'POST') {
       let b;

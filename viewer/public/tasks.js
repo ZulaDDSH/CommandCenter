@@ -68,10 +68,12 @@ PAGES.home=async el=>{
   const recent=(Array.isArray(sessions)?sessions:[]).filter(s=>s.id&&!s.archived&&['running','reported','recent'].includes(s.live)).sort((a,b)=>b.mtime-a.mtime).slice(0,6);
   const sessionWarnings=(Array.isArray(sessions)?sessions:[]).filter(s=>!s.id&&!s.note);
   const notes=(Array.isArray(board)?board:[]).slice(-3).reverse();
-  const html='<div id="hm-root" class="tk home-page"><div class="home-intro"><div class="cc-eyebrow">WORKSPACE / OVERVIEW</div><h1>Your command center</h1><p>'+esc(hello)+'</p><button type="button" class="pill home-usage-trigger" data-tk="usage-open" aria-controls="home-usage" aria-expanded="'+usageOpen+'">Model usage</button></div>'+health(t)
+  const html='<div id="hm-root" class="tk home-page"><div class="home-intro"><h1>Workspace overview</h1><p>'+esc(hello)+'</p><button type="button" class="pill home-usage-trigger" data-tk="usage-open" aria-controls="home-usage" aria-expanded="'+usageOpen+'">Model usage</button></div>'+health(t)
    +'<div class="home-nav" aria-label="Workspace pages"><div class="home-nav-heading">WORKSPACE</div>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="director"><span><b>Director</b><small>Plan and follow work</small></span><span aria-hidden="true">→</span></button>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="sessions"><span><b>Sessions</b><small>Open conversations and see their status</small></span><span aria-hidden="true">→</span></button>'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="disprovals"><span><b>Disprovals</b><small>Review findings and send selected evidence</small></span><span aria-hidden="true">→</span></button>'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="debug"><span><b>Debug</b><small>Check connections and inspect task logs</small></span><span aria-hidden="true">→</span></button>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="archive"><span><b>Archive</b><small>Find previous work</small></span><span aria-hidden="true">→</span></button>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="setup"><span><b>Setup</b><small>Manage providers and preferences</small></span><span aria-hidden="true">→</span></button></div>'
    +'<div class="tk-h">Recent session activity '+btn('tab','View all','',' data-t="sessions"')+'</div><div class="m">Session updates alone do not prove a process is running.</div>'

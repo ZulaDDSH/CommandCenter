@@ -75,9 +75,14 @@ function toolsCard() {
 <div class="pg-row">${['claude', 'codex', 'opencode', 'cursor'].map(btn).join('')}</div></div>`;
 }
 
+function projectControl() {
+  const proj = S.config.projectDir || '';
+  const opts = [...(proj ? [] : [['', 'Pick a project...']]), ...F.repos.map(r => [r.path, `${r.name}   (${r.path})`])];
+  return fld('Project folder', `${select('projectDir', proj, opts, 'Project folder')} ${pickBtn('project')}`, proj ? `Tasks run in ${esc(proj)} unless you pick another.` : 'Choose the repository where your agents will work.');
+}
+
 function foldersCard() {
   const c = S.config, root = S.root, proj = c.projectDir || '';
-  const projOpts = [...(proj ? [] : [['', 'Pick a project…']]), ...F.repos.map(r => [r.path, `${r.name}   (${r.path})`])];
   const inside = proj ? `${slash(proj).replace(/\/+$/, '')}/.cc-reports` : '';
   const repOpts = [...(inside ? [[inside, 'Inside the project (.cc-reports)']] : []), [`${root}/reports`, 'In the Command Center folder (reports)']];
   const par = ['codex', 'cursor', 'opencode', 'claude', 'antigravity'].map(k => fld(`${NAMES[k]} tasks per model`, select(`maxParallel.${k}`, c.maxParallel[k], range(0, k === 'antigravity' ? 1 : 30), `${NAMES[k]} tasks per model`, 'int'), k === 'antigravity' ? 'One Antigravity task total; 0 means none.' : `How many tasks may run on each ${NAMES[k]} model. 0 means none.`)).join('');
@@ -85,7 +90,6 @@ function foldersCard() {
     .map(([k, l]) => fld(l, select(`models.${k}`, c.models[k], modelList(M, k).map(x => [x, x]), l), k === 'codexEffort' ? 'How hard Codex thinks.' : `The model used for panel tasks.`)).join('');
   return `<div class="pg-card pg-wide"><div class="pg-ch"><b>Folders and limits</b></div>
 <div class="pg-grid">
-${fld('Project folder', `${select('projectDir', proj, projOpts, 'Project folder')} ${pickBtn('project')}`, proj ? `Tasks run in ${esc(proj)} unless you pick another. Repos are found next to it and in your Projects or source folders.` : 'The folder your code lives in. Pick a repo from the list or choose a folder.')}
 ${fld('Reports folder', `${select('reportsDir', c.reportsDir, repOpts, 'Reports folder')} ${pickBtn('reports')}`, 'Where agents write their finished reports.')}
 ${fld('Relay program folder', `<code class="pg-path">${esc(S.prereqs.runtime.detail)}</code> ${pickBtn('runtime')}${c.runtimeDir ? ' <button class="pill" data-reset="runtimeDir">Use the default</button>' : ''}`, c.runtimeDir ? 'A folder you chose. The default lives inside the Command Center folder.' : 'The default place, inside the Command Center folder.')}
 ${fld('Freebuff CLIs at most', select('maxClis', c.maxClis, range(1, 30), 'Freebuff CLIs at most', 'int'), 'The most Freebuff windows open at once, counting any you started yourself.')}
@@ -103,8 +107,8 @@ function prereqLine() {
 }
 
 function shell() {
-  return `<div class="pg setup-page" id="pg-setup"><div class="cc-pagehead"><div><div class="cc-eyebrow">COMMAND CENTER / SETTINGS</div><h2>Set up your workspace</h2><p class="cc-lead">Connect your tools, choose a project, and decide how much can run at once.</p></div><div class="pg-top"><span id="pg-saved" class="pg-saved"></span><button class="pill" data-recheck="1">↻ Check connections</button></div></div>
-<div class="setup-intro"><div><b>Start with an agent</b><span>Turn on the tools you want to use. Changes save automatically.</span></div><div id="pg-pre" class="pg-chips"></div></div>
+  return `<div class="pg setup-page" id="pg-setup"><div class="cc-pagehead"><div><h2>Set up your workspace</h2><p class="cc-lead">Connect your tools, choose a project, and decide how much can run at once.</p></div><div class="pg-top"><span id="pg-saved" class="pg-saved"></span><button class="pill" data-recheck="1">↻ Check connections</button></div></div>
+<div class="setup-intro"><div><b>Start here</b><span>Choose a project, then enable and connect an agent. Changes save automatically.</span><div id="pg-project"></div></div><div id="pg-pre" class="pg-chips"></div></div>
 <div class="cc-sectionhead"><div><span class="cc-step">01</span><h3>AI tools</h3><p class="pg-hint">Install or sign in only where needed.</p></div></div><div class="pg-cards" id="pg-tools"></div>
 <div class="setup-sections"><details class="setup-section"><summary><span class="cc-step">02</span><span><b>Project &amp; limits</b><small>Folders, models and concurrency</small></span></summary><div id="pg-folders"></div></details>
 <details class="setup-section"><summary><span class="cc-step">03</span><span><b>Relay &amp; integrations</b><small>Connect the relay and agent tools</small></span></summary><div id="pg-relay"></div><div id="pg-ttools"></div></details></div></div>`;
@@ -112,6 +116,7 @@ function shell() {
 
 function paint(root, force) {
   put(root.querySelector('#pg-pre'), prereqLine(), force);
+  put(root.querySelector('#pg-project'), projectControl(), force);
   put(root.querySelector('#pg-tools'), TOOLS.map(toolCard).join(''), force);
   put(root.querySelector('#pg-relay'), relayCard(), force);
   put(root.querySelector('#pg-ttools'), toolsCard(), force);

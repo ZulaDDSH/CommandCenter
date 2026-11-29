@@ -317,8 +317,8 @@ try {
         assert.equal(await page.locator('#pg-s-tabs').evaluate(el => el.open), true);
       }
       if (tab === 'setup') {
-        await page.getByText('Project & limits').click();
         await page.getByLabel('Project folder').waitFor({ state: 'visible' });
+        await page.getByText('Project & limits').click();
         await page.screenshot({ path: `frontend-artifacts/${width}-setup-project.png` });
         const modelLimit = page.getByLabel('Codex tasks per model');
         await Promise.all([page.waitForResponse(r => r.url().endsWith('/setup') && r.request().method() === 'POST'), modelLimit.selectOption('10')]);
