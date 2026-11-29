@@ -801,3 +801,4 @@ Slot filling stops at `maxTotalSessions` live tasks. Per PR, in queue order: a F
 
 - `lib/pr-auto-dispatch.mjs:routeChain` takes the configured Codex model (`getConfig().models.codex`) as a 4th argument; default `gpt-6-sol` (`lib/config.mjs:DEFAULTS`). `gpt-6.1-terra` is rejected by the ChatGPT account catalog (model_not_in_accessible_catalog). `codexModel` falls back to `gpt-6-sol` for any `astra` model.
 - `lib/pr-auto-dispatch.mjs:createAutoDispatcher`: An interrupted task with a live orphan process continues to lock its PR. Escalation survives changes to CI status, finding counts and PR metadata; a new external head or a green PR starts a fresh attempt cycle.
+- `tools/director-check.mjs:childCode`: The concurrent title check verifies every successful rename survives its competing close. Either operation can win the race, so a separate ordered rename and close checks the success path without relying on scheduler ordering.
