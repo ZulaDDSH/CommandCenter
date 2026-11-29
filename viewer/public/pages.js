@@ -75,9 +75,14 @@ function toolsCard() {
 <div class="pg-row">${['claude', 'codex', 'opencode', 'cursor'].map(btn).join('')}</div></div>`;
 }
 
+function projectControl() {
+  const proj = S.config.projectDir || '';
+  const opts = [...(proj ? [] : [['', 'Pick a project...']]), ...F.repos.map(r => [r.path, `${r.name}   (${r.path})`])];
+  return fld('Project folder', `${select('projectDir', proj, opts, 'Project folder')} ${pickBtn('project')}`, proj ? `Tasks run in ${esc(proj)} unless you pick another.` : 'Choose the repository where your agents will work.');
+}
+
 function foldersCard() {
   const c = S.config, root = S.root, proj = c.projectDir || '';
-  const projOpts = [...(proj ? [] : [['', 'Pick a project…']]), ...F.repos.map(r => [r.path, `${r.name}   (${r.path})`])];
   const inside = proj ? `${slash(proj).replace(/\/+$/, '')}/.cc-reports` : '';
   const repOpts = [...(inside ? [[inside, 'Inside the project (.cc-reports)']] : []), [`${root}/reports`, 'In the Command Center folder (reports)']];
   const par = ['codex', 'cursor', 'opencode', 'claude', 'antigravity'].map(k => fld(`${NAMES[k]} tasks per model`, select(`maxParallel.${k}`, c.maxParallel[k], range(0, k === 'antigravity' ? 1 : 30), `${NAMES[k]} tasks per model`, 'int'), k === 'antigravity' ? 'One Antigravity task total; 0 means none.' : `How many tasks may run on each ${NAMES[k]} model. 0 means none.`)).join('');
@@ -85,7 +90,6 @@ function foldersCard() {
     .map(([k, l]) => fld(l, select(`models.${k}`, c.models[k], modelList(M, k).map(x => [x, x]), l), k === 'codexEffort' ? 'How hard Codex thinks.' : `The model used for panel tasks.`)).join('');
   return `<div class="pg-card pg-wide"><div class="pg-ch"><b>Folders and limits</b></div>
 <div class="pg-grid">
-${fld('Project folder', `${select('projectDir', proj, projOpts, 'Project folder')} ${pickBtn('project')}`, proj ? `Tasks run in ${esc(proj)} unless you pick another. Repos are found next to it and in your Projects or source folders.` : 'The folder your code lives in. Pick a repo from the list or choose a folder.')}
 ${fld('Reports folder', `${select('reportsDir', c.reportsDir, repOpts, 'Reports folder')} ${pickBtn('reports')}`, 'Where agents write their finished reports.')}
 ${fld('Relay program folder', `<code class="pg-path">${esc(S.prereqs.runtime.detail)}</code> ${pickBtn('runtime')}${c.runtimeDir ? ' <button class="pill" data-reset="runtimeDir">Use the default</button>' : ''}`, c.runtimeDir ? 'A folder you chose. The default lives inside the Command Center folder.' : 'The default place, inside the Command Center folder.')}
 ${fld('Freebuff CLIs at most', select('maxClis', c.maxClis, range(1, 30), 'Freebuff CLIs at most', 'int'), 'The most Freebuff windows open at once, counting any you started yourself.')}
@@ -103,8 +107,8 @@ function prereqLine() {
 }
 
 function shell() {
-  return `<div class="pg setup-page" id="pg-setup"><div class="cc-pagehead"><div><div class="cc-eyebrow">COMMAND CENTER / SETTINGS</div><h2>Set up your workspace</h2><p class="cc-lead">Connect your tools, choose a project, and decide how much can run at once.</p></div><div class="pg-top"><span id="pg-saved" class="pg-saved"></span><button class="pill" data-recheck="1">↻ Check connections</button></div></div>
-<div class="setup-intro"><div><b>Start with an agent</b><span>Turn on the tools you want to use. Changes save automatically.</span></div><div id="pg-pre" class="pg-chips"></div></div>
+  return `<div class="pg setup-page" id="pg-setup"><div class="cc-pagehead"><div><h2>Set up your workspace</h2><p class="cc-lead">Connect your tools, choose a project, and decide how much can run at once.</p></div><div class="pg-top"><span id="pg-saved" class="pg-saved"></span><button class="pill" data-recheck="1">↻ Check connections</button></div></div>
+<div class="setup-intro"><div><b>Start here</b><span>Choose a project, then enable and connect an agent. Changes save automatically.</span><div id="pg-project"></div></div><div id="pg-pre" class="pg-chips"></div></div>
 <div class="cc-sectionhead"><div><span class="cc-step">01</span><h3>AI tools</h3><p class="pg-hint">Install or sign in only where needed.</p></div></div><div class="pg-cards" id="pg-tools"></div>
 <div class="setup-sections"><details class="setup-section"><summary><span class="cc-step">02</span><span><b>Project &amp; limits</b><small>Folders, models and concurrency</small></span></summary><div id="pg-folders"></div></details>
 <details class="setup-section"><summary><span class="cc-step">03</span><span><b>Relay &amp; integrations</b><small>Connect the relay and agent tools</small></span></summary><div id="pg-relay"></div><div id="pg-ttools"></div></details></div></div>`;
@@ -112,6 +116,7 @@ function shell() {
 
 function paint(root, force) {
   put(root.querySelector('#pg-pre'), prereqLine(), force);
+  put(root.querySelector('#pg-project'), projectControl(), force);
   put(root.querySelector('#pg-tools'), TOOLS.map(toolCard).join(''), force);
   put(root.querySelector('#pg-relay'), relayCard(), force);
   put(root.querySelector('#pg-ttools'), toolsCard(), force);
@@ -231,6 +236,24 @@ PAGES.setup = async el => {
 };
 
 let dbusy = false, dlast = null;
+async function loadDebugLogs(root) {
+  const select = root.querySelector('#pg-log-task'), output = root.querySelector('#pg-log-output');
+  try {
+    const result = await getJson('/tasks?brief=1');
+    const rows = result.tasks.filter(t => t.startedAt).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+    const previous = select.value;
+    select.innerHTML = '<option value="">Choose a task</option>' + rows.map(t => `<option value="${esc(t.id)}">${esc(t.title || t.id)} · ${esc(t.status)} · ${esc(t.startedAt)}</option>`).join('');
+    if (rows.some(t => t.id === previous)) select.value = previous;
+    if (!rows.length) output.textContent = 'No task logs are available yet.';
+  } catch (e) { output.textContent = `Could not load tasks: ${e.message}`; }
+}
+async function showDebugLog(root) {
+  const id = root.querySelector('#pg-log-task').value, output = root.querySelector('#pg-log-output');
+  if (!id) { output.textContent = 'Choose a task to view its recent output.'; return; }
+  output.textContent = 'Loading log...';
+  try { const data = await getJson('/task-log?id=' + encodeURIComponent(id)); if (root.querySelector('#pg-log-task').value === id) output.textContent = data.log || 'This task has no recorded output.'; }
+  catch (e) { output.textContent = `Could not load log: ${e.message}`; }
+}
 const fixHtml = (f, i) => {
   if (!f) return '';
   const m = /^Run: ([\s\S]*)$/.exec(f);
@@ -263,15 +286,18 @@ async function runDebug(root) {
 }
 PAGES.debug = async el => {
   if (!mine(el, 'pg-debug')) {
-    el.innerHTML = `<div class="pg" id="pg-debug"><h2>Debug</h2><p class="pg-hint">Checks that everything the Command Center needs is in place. Each failing row says how to fix it.</p>
-<div class="pg-row"><button class="pill" data-run-debug="1">Run checks</button><button class="pill" data-copy-all="1">Copy all as text</button><span id="pg-dst"></span></div><div id="pg-dbody">${dlast ? debugHtml(dlast) : ''}</div></div>`;
+    el.innerHTML = `<div class="pg" id="pg-debug"><div class="cc-pagehead"><div><h2>Debug</h2><p class="cc-lead">Check connections and inspect task output when something goes wrong.</p></div></div>
+<div class="pg-row"><button class="pill" data-run-debug="1">Run checks</button><button class="pill" data-copy-all="1">Copy all as text</button><span id="pg-dst"></span></div><div id="pg-dbody">${dlast ? debugHtml(dlast) : ''}</div><section class="debug-logs"><h3>Task logs</h3><p class="pg-hint">Recent output may contain sensitive information. Review it before sharing.</p><div class="pg-row"><label for="pg-log-task">Task</label><select id="pg-log-task"><option value="">Loading tasks...</option></select><button class="pill" data-refresh-logs>Refresh</button></div><pre id="pg-log-output">Choose a task to view its recent output.</pre></section></div>`;
     const root = el.firstElementChild;
     root.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.copy) copyText(b);
       else if (b.dataset.copyAll) { if (dlast) copyText(b, debugText(dlast)); else b.textContent = 'Run the checks first'; }
       else if (b.dataset.runDebug) runDebug(root);
+      else if (b.hasAttribute('data-refresh-logs')) loadDebugLogs(root).then(() => showDebugLog(root));
     });
+    root.querySelector('#pg-log-task').addEventListener('change', () => showDebugLog(root));
+    loadDebugLogs(root);
     runDebug(root);
   }
 };
@@ -405,9 +431,9 @@ PAGES.guide = async el => {
   try { const r = await fetch('/ai-guide'); if (r.ok) { aiText = await r.text(); aiHtml = mdToHtml(aiText); } } catch {}
   if (tab !== 'guide') return;
   const secs = guideSections(s);
-  el.innerHTML = `<div class="pg pg-guide" id="pg-guide"><div class="cc-pagehead"><div><div class="cc-eyebrow">LEARN / COMMAND CENTER</div><h2>How can we help?</h2><p class="cc-lead">Pick a topic and get just the steps you need.</p></div></div>
+  el.innerHTML = `<div class="pg pg-guide" id="pg-guide"><div class="cc-pagehead"><div><h2>How can we help?</h2><p class="cc-lead">Pick a topic and get just the steps you need.</p></div></div>
 <div class="guide-layout"><div class="guide-nav" role="navigation" aria-label="Guide topics"><b>ON THIS PAGE</b>${secs.map(([id, t]) => `<button type="button" data-go="pg-s-${id}">${esc(t)}</button>`).join('')}<button type="button" data-go="pg-part2">Guide for agents</button></div>
-<div class="guide-content"><div class="guide-start"><div class="cc-eyebrow">QUICK START</div><h3>From an idea to a result</h3><div class="guide-steps"><span><b>1</b> Connect an agent in Setup</span><span><b>2</b> Give the Director a goal</span><span><b>3</b> Follow work in Sessions</span></div></div>
+<div class="guide-content"><div class="guide-start"><h3>From an idea to a result</h3><div class="guide-steps"><span><b>1</b> Connect an agent in Setup</span><span><b>2</b> Give the Director a goal</span><span><b>3</b> Follow work in Sessions</span></div></div>
 <h3 class="guide-label">Explore the guide</h3>${secs.map(([id, t, h], i) => `<details class="guide-topic" id="pg-s-${id}"${i === 0 ? ' open' : ''}><summary><span>${esc(t)}</span><small>Read topic</small></summary><div class="guide-body">${h}</div></details>`).join('')}
 <details class="guide-topic" id="pg-part2"><summary><span>Guide for agents</span><small>Technical reference</small></summary><div class="guide-body"><p class="pg-hint">Agents can fetch the same text from <code>/ai-guide</code>.</p><div class="pg-row"><button class="pill" data-copy-ai="1">Copy agent guide</button></div><div class="pg-ai">${aiHtml}</div></div></details></div></div></div>`;
   el.firstElementChild.addEventListener('click', e => {

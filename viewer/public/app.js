@@ -74,15 +74,17 @@ fetch('/setup').then(r=>r.json()).then(s=>{if(!s.config.setupDone&&!localStorage
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-auth],[data-refresh]');if(!b)return;
  if(b.dataset.auth){const [p,a]=b.dataset.auth.split(':');const r=await fetch('/auth?p='+p+'&a='+a,{method:'POST'});b.textContent=r.ok?'Opened a terminal window':'Failed';return}
  const p=b.dataset.refresh;b.textContent='Refreshing…';await fetch('/usage?p='+p+'&fresh=1');setTimeout(()=>{p==='freebuff'?hours():prov();routeInfo()},p==='freebuff'?6000:3000)});
+const mobileNav=$('mobile-nav');for(const a of document.querySelectorAll('#tabs a[data-t]'))mobileNav.add(new Option(a.textContent,a.dataset.t));
 let tab='home';try{tab=localStorage.getItem('cc-tab')||'home'}catch(e){}if(tab==='tasks'||tab==='board'||tab==='orch')tab='director';if(['freebuff','codex','cursor','opencode','claude'].includes(tab))tab='sessions';
 const card=(title,big,sub,lines)=>'<div class="hours"><div class="hl">'+title+'</div><div class="big">'+big+(sub?' <small>'+sub+'</small>':'')+'</div><div class="hm">'+lines.filter(Boolean).join('<br>')+'</div></div>';
 const bar=pct=>'<div class="bar"><i style="width:'+Math.max(0,Math.min(100,pct))+'%"></i></div>';
 window.PAGES={};
 function prov(){if(tab!=='freebuff')PAGES[tab]?.($('prov'))}
-function setTab(t){const changed=tab!==t;tab=t;try{localStorage.setItem('cc-tab',t)}catch(e){}
+function setTab(t){const changed=tab!==t;tab=t;mobileNav.value=t==='freebuff'?'sessions':t;try{localStorage.setItem('cc-tab',t)}catch(e){}
  document.body.classList.toggle('other',t!=='freebuff');
- if(changed)$('prov').scrollTop=0;
+ if(changed){$('prov').scrollTop=0;if(t!=='freebuff')$('prov').innerHTML='<div class="empty" role="status" data-page-loading>Loading...</div>'};
   if(data.length){const v=shown();if(v.length&&!v.some(x=>x.slug===sel)){sel=v[0].slug;feed()}list();header()}document.querySelectorAll('#tabs a').forEach(a=>{const active=a.dataset.t===(t==='freebuff'?'sessions':t);a.classList.toggle('on',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});prov()}
+mobileNav.onchange=()=>setTab(mobileNav.value);
 $('tabs').onclick=e=>{const a=e.target.closest('[data-t]');if(a)setTab(a.dataset.t)};
 $('tabs').onkeydown=e=>{const a=e.target.closest('[data-t]');if(a&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setTab(a.dataset.t)}};
 async function routeInfo(){try{const r=await (await fetch('/usage?p=route')).json();if(r.loading)return setTimeout(routeInfo,3000);

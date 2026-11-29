@@ -37,7 +37,7 @@ async function flip(el,box){
 
 PAGES.ext=el=>{
  if(!el.querySelector('.ext')){
-  q='';el.innerHTML='<div class="ext"><h2>Hooks &amp; MCP</h2><div class="xhint">Everything that runs on this PC for your AI tools. Use the switches to turn things on or off. Each change keeps a backup copy of the file it touches. Restart the tool (CLI) for a change to apply.</div>'
+  q='';el.innerHTML='<div class="ext"><div class="cc-pagehead"><div><h2>Hooks &amp; MCP</h2><div class="xhint">Everything that runs on this PC for your AI tools. Use the switches to turn things on or off. Each change keeps a backup copy of the file it touches. Restart the tool (CLI) for a change to apply.</div></div></div>'
    +'<div class="xbar"><input id="xq" type="search" aria-label="Search hooks and extensions" placeholder="Search by name, what it does, or file" autocomplete="off"></div><div class="xmsg top" hidden></div><div class="xbody"><div class="empty">Reading…</div></div></div>';
   const inp=el.querySelector('#xq');inp.oninput=()=>{q=inp.value;paint(el)};
   el.querySelector('.xbody').addEventListener('change',e=>{if(e.target.matches('.sw input'))flip(el,e.target)});

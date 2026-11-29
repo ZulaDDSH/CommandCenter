@@ -292,6 +292,13 @@ try {
 
   const setup = await http(port1, '/setup');
   must('GET /setup returns settings', setup.status === 200 && setup.body?.config?.projectDir === app, `HTTP ${setup.status}`);
+  const disabledBulk = await http(port1, '/disprovals/post-all', { method: 'POST' });
+  must('unreviewed bulk disproval posting is disabled', disabledBulk.status === 410);
+  const savedDisproval = { id: 'already-sent', repo: 'example/repo', pr: 1, findingId: 'F1', howDisproved: 'checked', postedToPr: true };
+  fs.writeFileSync(path.join(app, 'state', 'disprovals.jsonl'), JSON.stringify(savedDisproval) + '\n');
+  const duplicate = await postJson(port1, '/disprovals/post', { id: savedDisproval.id });
+  must('a sent disproval cannot be sent again', duplicate.status === 409);
+
   const usage = await http(port1, '/usage?p=route');
   must('GET /usage?p=route returns JSON', usage.status === 200 && !!usage.body, `HTTP ${usage.status}`);
   const uCodex = await http(port1, '/usage?p=codex');
@@ -313,7 +320,8 @@ try {
   const inv0 = await getJson(port1, '/director/machines');
   must('it is reported offline, not online', !!inv0?.peers?.length && inv0.peers.every(p => p.status !== 'online'), (inv0?.peers ?? []).map(p => p.status).join(','));
 
-  const ts = Date.now();  const sign = (id, t, nonce, p, raw, name = '') => crypto.createHmac('sha256', PEER_VALUE).update([id, t, nonce, p, name, crypto.createHash('sha256').update(raw).digest('hex')].join('.')).digest('hex');
+  const ts = Date.now();
+  const sign = (id, t, nonce, p, raw, name = '') => crypto.createHmac('sha256', PEER_VALUE).update([id, t, nonce, p, name, crypto.createHash('sha256').update(raw).digest('hex')].join('.')).digest('hex');
   const signedHeaders = (t, nonce, p, raw, name) => ({ 'content-type': 'application/json', 'x-cc-peer': peerId, ...(name ? { 'x-cc-name': name } : {}), 'x-cc-ts': String(t), 'x-cc-nonce': nonce, 'x-cc-sig': sign(peerId, t, nonce, p, raw, name ?? '') });
   const rawHello = '{}', nonce1 = 'a1'.repeat(12);
   const goodSig = sign(peerId, ts, nonce1, '/machine/hello', rawHello);
