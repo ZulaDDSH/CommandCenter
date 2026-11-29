@@ -7,7 +7,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { all as providerUsage } from '../usage/providers.mjs';
 import { pick as route } from '../route.mjs';
 import { config, saveConfig, ROOT } from '../lib/config.mjs';
-import { createAutoDispatcher, autoDispatchRoute } from '../lib/pr-auto-dispatch.mjs';
+import { createAutoDispatcher, autoDispatchRoute, callReviewMcpTool } from '../lib/pr-auto-dispatch.mjs';
 import { rawLists as sessionLists, details as sessionDetails } from '../lib/sessions.mjs';
 import { capRows, decorate, decorateOne, enrichSession, freebuffEnded, metaFor } from '../lib/session-meta.mjs';
 import { sessionOrigin, sessionTaskResolver } from '../lib/session-origin.mjs';
@@ -400,13 +400,44 @@ http.createServer(async (req, res) => {
       return send(res, 200, notes.map(n => `[${n.at}] ${n.from}: ${n.text}`).join('\n\n') || 'The board is empty.', 'text/plain; charset=utf-8');
     }
     const normalizeTag = fid => /^[A-Z]-F\d+$/i.test(fid) ? fid.toUpperCase() : /^F\d+$/i.test(fid) ? `A-${fid.toUpperCase()}` : fid;
-    const postDisprovalToPr = rec => {
+    const SHORTHAND_REPOS = {
+      gt: 'G-A-R-D-E-N/GardenTools',
+      gardentools: 'G-A-R-D-E-N/GardenTools',
+      ge: 'G-A-R-D-E-N/Garden-Engine',
+      'garden-engine': 'G-A-R-D-E-N/Garden-Engine',
+      'pr-review-system': 'G-A-R-D-E-N/PR-Review-System',
+      commandcenter: 'ZulaDDSH/CommandCenter',
+    };
+    const parsePrRef = txt => {
+      const full = txt.match(/((?:G-A-R-D-E-N|ZulaDDSH)\/[A-Za-z0-9_.-]+)#(\d+)/i);
+      if (full) return { repo: full[1], pr: Number(full[2]) };
+      const short = txt.match(/\b(GT|GE|GardenTools|Garden-Engine|PR-Review-System|CommandCenter)#(\d+)\b/i);
+      if (short) return { repo: SHORTHAND_REPOS[short[1].toLowerCase()] || '', pr: Number(short[2]) };
+      return { repo: '', pr: 0 };
+    };
+    const postDisprovalToPr = async rec => {
       if (!rec.repo || !rec.pr || !rec.findingId) throw new Error('repo, pr, and findingId are required to post to PR');
       const tag = normalizeTag(rec.findingId);
       const summary = rec.howDisproved.replace(/\s+/g, ' ').slice(0, 260);
-      const body = `${tag}: DISPROVED — ${summary}` + (rec.evidence ? `\n\nEvidence:\n\`\`\`\n${rec.evidence.slice(0, 1500)}\n\`\`\`` : '');
-      const out = execFileSync('gh', ['pr', 'comment', String(rec.pr), '--repo', rec.repo, '--body', body], { encoding: 'utf8', timeout: 20000 });
-      return out.trim().split('\n').pop()?.trim() || '';
+      const out = await callReviewMcpTool('review_post_disproval', {
+        repo: rec.repo,
+        number: Number(rec.pr),
+        tag,
+        summary,
+        evidence: rec.evidence ? rec.evidence.slice(0, 1500) : '',
+      });
+      return String(out?.url ?? '');
+    };
+    const saveDisprovalUpdates = updates => {
+      const file = path.join(ROOT, 'state', 'disprovals.jsonl');
+      let existing = [];
+      try { existing = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
+      for (const updated of updates) {
+        const idx = existing.findIndex(r => r.id === updated.id || (updated.sourceKey && r.sourceKey === updated.sourceKey));
+        if (idx >= 0) existing[idx] = updated; else existing.push(updated);
+      }
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, existing.map(r => JSON.stringify(r)).join('\n') + '\n');
     };
     const loadDisprovals = () => {
       const file = path.join(ROOT, 'state', 'disprovals.jsonl');
@@ -419,9 +450,11 @@ http.createServer(async (req, res) => {
           const txt = fs.readFileSync(fp, 'utf8');
           if (!/DISPROVED/i.test(txt)) continue;
           const st = fs.statSync(fp);
-          const m = txt.match(/(G-A-R-D-E-N\/[A-Za-z0-9_.-]+)#(\d+)/);
+          const docRef = parsePrRef(txt);
           for (const line of txt.split('\n')) {
             if (!/\bDISPROVED\b/i.test(line)) continue;
+            const lineRef = parsePrRef(line);
+            const ref = lineRef.pr ? lineRef : docRef;
             const fid = line.match(/\b([A-Z]-)?F\d+\b/)?.[0] ?? '';
             const key = `${fn}:${fid}:${line.slice(0, 40)}`;
             if (byId.has(key) || rows.some(r => r.sourceKey === key)) continue;
@@ -429,8 +462,8 @@ http.createServer(async (req, res) => {
               id: key,
               sourceKey: key,
               at: st.mtime.toISOString(),
-              repo: m?.[1] ?? '',
-              pr: Number(m?.[2] ?? 0),
+              repo: ref.repo,
+              pr: ref.pr,
               findingId: fid || fn.replace(/\.md$/, ''),
               claim: '',
               howDisproved: line.replace(/^[-*\s]+/, '').trim().slice(0, 1000),
@@ -443,21 +476,34 @@ http.createServer(async (req, res) => {
       rows.sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
       return rows;
     };
+    if (u.pathname === '/disprovals/post-all' && req.method === 'POST') {
+      const all = loadDisprovals();
+      const targets = all.filter(r => !r.postedToPr && r.repo && r.pr && r.findingId);
+      const updates = [];
+      const results = [];
+      for (const rec of targets) {
+        try {
+          const url = await postDisprovalToPr(rec);
+          const updated = { ...rec, postedToPr: true, prCommentUrl: url, postedAt: new Date().toISOString() };
+          updates.push(updated);
+          results.push({ id: rec.id, ok: true, url });
+        } catch (e) {
+          results.push({ id: rec.id, ok: false, error: String(e?.message ?? e).slice(0, 200) });
+        }
+      }
+      if (updates.length) saveDisprovalUpdates(updates);
+      const posted = results.filter(r => r.ok).length;
+      return send(res, 200, { total: targets.length, posted, failed: targets.length - posted, results });
+    }
     if (u.pathname === '/disprovals/post' && req.method === 'POST') {
       let b;
       try { b = JSON.parse((await readBody(req, 8000)).trim() || '{}'); } catch { return send(res, 400, { error: 'invalid json' }); }
       const rec = loadDisprovals().find(r => r.id === b.id);
       if (!rec) return send(res, 404, { error: 'disproval not found' });
       try {
-        const url = postDisprovalToPr(rec);
+        const url = await postDisprovalToPr(rec);
         const updated = { ...rec, postedToPr: true, prCommentUrl: url, postedAt: new Date().toISOString() };
-        const file = path.join(ROOT, 'state', 'disprovals.jsonl');
-        let existing = [];
-        try { existing = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
-        const idx = existing.findIndex(r => r.id === updated.id || (updated.sourceKey && r.sourceKey === updated.sourceKey));
-        if (idx >= 0) existing[idx] = updated; else existing.push(updated);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, existing.map(r => JSON.stringify(r)).join('\n') + '\n');
+        saveDisprovalUpdates([updated]);
         return send(res, 200, updated);
       } catch (e) { return send(res, 500, { error: String(e?.message ?? e).slice(0, 300) }); }
     }
@@ -479,7 +525,7 @@ http.createServer(async (req, res) => {
       };
       if (b.postToPr === true && rec.repo && rec.pr && rec.findingId) {
         try {
-          rec.prCommentUrl = postDisprovalToPr(rec);
+          rec.prCommentUrl = await postDisprovalToPr(rec);
           rec.postedToPr = true;
           rec.postedAt = new Date().toISOString();
         } catch (e) { rec.postError = String(e?.message ?? e).slice(0, 300); }
