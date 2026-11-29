@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - run: node tools/disproval-status-check.mjs
       - run: node tools/data-root-check.mjs
       - run: node tools/session-route-check.mjs
       - run: node tools/commit-history-check.mjs
