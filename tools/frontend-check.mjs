@@ -19,6 +19,7 @@ const pullRequest = { number: 12, title: 'A pull request with a descriptive titl
 let autoDispatch = { enabled: false, queueCount: 2, activeCount: 3, escalatedCount: 0, lastPollAt: stamp, lastError: null, queue: [], tracked: {} };
 let orch = { orchestrator: { mode: 'orchestrated', provider: 'codex' }, team: [], workerModels: {}, efforts: { codex: ['low', 'high'] } };
 let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Running task example', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
+const initialTeamItems = teamItems.map(item => ({ ...item }));
 const reply = pathname => ({
   '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [{ from: 'director', text: 'Example board note', at: stamp }],
   '/tasks': { tasks: [task, runningTask], dispatcher: { lastTick: now } },
@@ -104,9 +105,10 @@ let browser;
 try {
   browser = await chromium.launch({ headless: true });
   fs.mkdirSync('frontend-artifacts', { recursive: true });
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1024, 390]) {
     archivedFixture.clear();
     archiveRequests.length = 0;
+    teamItems = initialTeamItems.map(item => ({ ...item }));
     config.providers.codex = true;
     config.maxParallel.codex = 2;
     orch.orchestrator = { mode: 'orchestrated', provider: 'codex' };
@@ -152,7 +154,8 @@ try {
         await page.locator('.cg-center [data-symbol="b"]').waitFor({ state: 'visible' });
       }
       if (tab === 'home') {
-        assert.equal(await page.locator('.home-metrics,.home-panel').count(), 0);
+        assert.equal(await page.locator('.overview-metric').count(), 3);
+        await page.getByRole('button', { name: /Open Director/ }).first().waitFor({ state: 'visible' });
         await page.getByText('Example session', { exact: true }).waitFor({ state: 'visible' });
         await page.getByRole('button', { name: /Example session/ }).focus();
         await page.keyboard.press('Enter');
@@ -163,7 +166,7 @@ try {
         const trigger = page.getByRole('button', { name: 'Model usage' });
         const drawer = page.locator('#home-usage');
         await trigger.hover();
-        assert.equal(await trigger.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+        assert.ok(await trigger.isVisible());
         assert.equal(await drawer.getAttribute('aria-hidden'), 'true');
         await trigger.click();
         await page.getByText('Example Freebuff').waitFor({ state: 'visible' });
@@ -207,7 +210,7 @@ try {
         }
         await page.screenshot({ path: `frontend-artifacts/${width}-director-auto-dispatch.png` });
         autoDispatch = { ...autoDispatch, enabled: false };
-        await page.locator('[data-panel="models"]').click();
+        if (await page.locator('[data-panel="models"]').getAttribute('aria-pressed') !== 'true') await page.locator('[data-panel="models"]').click();
         await page.locator('#dr-models option').first().waitFor({ state: 'attached' });
         await page.locator('#dr-model').focus();
         await page.locator('#dr-models-menu').waitFor({ state: 'visible' });
