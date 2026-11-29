@@ -78,6 +78,7 @@ try {
   const doneFreebuff = enrichSession('freebuff', { id: 's-done', mtime: Date.now() }, { id: 's-done', status: 'done', cli: 'c1' }, { id: 'c1', expiresAt: Date.now() + 600000, exited: false, taskId: null });
   assert.equal(doneFreebuff.cliReusable, false);
   assert.equal(doneFreebuff.minsLeft, null);
+  assert.throws(() => addTask({ text: 'Automatic goal', cwd: root }), /Choose a Director provider/);
   const liveTask = addTask({ title: 'Live Freebuff', text: 'Run live', provider: 'freebuff', cwd: root });
   liveTask.status = 'running';
   liveTask.pid = process.pid;

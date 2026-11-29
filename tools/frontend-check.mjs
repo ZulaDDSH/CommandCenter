@@ -20,7 +20,7 @@ let autoDispatch = { enabled: false, queueCount: 2, activeCount: 3, escalatedCou
 let orch = { orchestrator: { mode: 'orchestrated', provider: 'codex' }, team: [], workerModels: {}, efforts: { codex: ['low', 'high'] } };
 let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Running task example', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
 const reply = pathname => ({
-  '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [],
+  '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [{ from: 'director', text: 'Example board note', at: stamp }],
   '/tasks': { tasks: [task, runningTask], dispatcher: { lastTick: now } },
   '/director': { goals: [], needsYou: [], dispatcher: { lastTick: now }, config: {}, machines: null, github: { repo: 'example/repo', at: stamp, prs: [pullRequest] } },
   '/orch': orch, '/auto-dispatch': autoDispatch,
@@ -141,6 +141,13 @@ try {
       }
       if (tab === 'home') {
         assert.equal(await page.locator('.home-metrics,.home-panel').count(), 0);
+        await page.getByText('Example session', { exact: true }).waitFor({ state: 'visible' });
+        await page.getByRole('button', { name: /Example session/ }).focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#view:not([hidden])').waitFor({ state: 'visible' });
+        await page.locator('#vclose').click();
+        await page.getByText('Session updates alone do not prove a process is running.').waitFor({ state: 'visible' });
+        await page.getByText('Example board note').waitFor({ state: 'visible' });
         const trigger = page.getByRole('button', { name: 'Model usage' });
         const drawer = page.locator('#home-usage');
         await trigger.hover();

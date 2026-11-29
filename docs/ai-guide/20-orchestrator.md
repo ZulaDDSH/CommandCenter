@@ -13,7 +13,7 @@ Two modes, set in the Director tab (`orchestrator.mode` in config).
 |---|---|
 | `title` | Short name shown in the table. |
 | `prompt` or `text` | What the worker must do. |
-| `provider` | `freebuff`, `codex`, `cursor`, `opencode` or `claude`. Leave out for the panel to pick. |
+| `provider` | `freebuff`, `codex`, `cursor`, `opencode` or `claude`. When omitted, a root task in orchestrated mode requires a Director provider selected in settings; simple and direct tasks use automatic routing. |
 | `model` | Model id from `GET /models`. Needs `provider`. |
 | `cwd` | Folder to work in. |
 | `parent` | Your own task id. Makes this a sub-task. |
