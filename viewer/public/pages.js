@@ -342,7 +342,7 @@ function guideSections(s) {
 <li><b>Guide</b> this page. Part 1 is for you. Part 2 is written for AI agents.</li>
 <li><b>Debug</b> checks that everything is in place and tells you how to fix what is not. "Copy all as text" gives you the whole result to paste to someone.</li>
 <li><b>Setup</b> one page for tools, the relay, folders and limits. Everything saves as soon as you change it.</li></ul>
-<p>The line at the top right shows the current automatic routing choice. The Director uses its configured provider, or an available provider when none is usable.</p>`],
+<p>The line at the top right shows the current automatic routing choice. The Director uses the provider and model chosen in Director settings.</p>`],
     ['setup', 'Setup in one page', `<p>Open the Setup tab. There is nothing to type: you pick from lists and buttons, and a folder window opens when you need to choose a folder.</p>
 <ul><li><b>AI tools</b>: one card for each tool. The switch turns it on or off. The big button shows the next thing to do: Install, then Log in, then it says Done. The Website and Docs links open the tool's own pages.</li>
 <li><b>Relay</b>: install the relay program, apply its patches, tell Claude about it, and add the one-CLI hook. The hook button changes your Claude settings file; it saves a backup first.</li>
