@@ -114,6 +114,18 @@ console.log('poller, token and state');
   must('state file has tracked, lastPollAt, lastError and no leftover temp file', fresh && fresh.tracked['a/b#1'] && fresh.lastPollAt && 'lastError' in fresh && !fs.existsSync(`${r.stateFile}.tmp`));
 }
 
+console.log('repository discovery');
+{
+  const r = rig({ prs: [pr('a/b', 1), pr('c/d', 2)], config: { autoDispatch: { repoDirs: { 'a/b': tmp }, freebuffSlots: 0 } } });
+  const first = await r.d.poll();
+  const request = r.calls.fetch.find(c => c.tool === 'review_list_prs');
+  must('checkout overrides do not limit repository discovery', Object.keys(request.args).length === 0 && first.queue.some(q => q.repo === 'c/d' && q.number === 2));
+  const addedBeforeFailure = r.calls.added.length;
+  r.world.status = 500;
+  const failedPoll = await r.d.poll();
+  must('a failed poll reports an error and preserves the previous queue', /HTTP 500/.test(failedPoll.lastError ?? '') && failedPoll.queue.length === 2 && r.calls.added.length === addedBeforeFailure);
+}
+
 console.log('prompt and findings');
 {
   const r = rig({ prs: [pr('a/b', 5, { ci: 'success', open_findings: 2 })] });
