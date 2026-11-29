@@ -772,7 +772,13 @@ try {
   must('every concurrent add survived', addedMissing === 0, `${rounds2 - addedMissing}/${rounds2} rounds kept the new task`);
   must('every concurrent heartbeat kept its lease', beatMissing === 0, `${rounds2 - beatMissing}/${rounds2} rounds kept the lease`);
   must('every concurrent close survived', closeMissing === 0, `${closeMissing} round(s) lost a close`);
-  must('a title written beside a close survived on the same task', titleLost === 0 && titleWon > 0, `${titleWon} kept, ${titleLost} lost`);
+  must('successful title updates beside a close survive', titleLost === 0, `${titleWon} kept, ${titleLost} lost`);
+  const fieldProof = 'field-proof';
+  seedRow({ id: fieldProof, title: 'Field proof', text: 'field', status: 'waiting', provider: 'codex', kind: 'light', hold: 'cc-boss', createdAt: new Date().toISOString() });
+  const proofApproval = await spawnJson(childCode(`const r = m.approve(${JSON.stringify(fieldProof)}, { title: 'renamed by writer' }); console.log(JSON.stringify({ ok: !!r }));`, Date.now()));
+  const proofClose = await spawnJson(childCode(`const r = m.closeTask(${JSON.stringify(fieldProof)}, 'done', 'note from the closer', { panel: true }); console.log(JSON.stringify({ ok: !!r.ok }));`, Date.now()));
+  const proofRow = readStore().find(x => x.id === fieldProof);
+  must('a successful title update survives a later close', proofApproval?.ok && proofClose?.ok && proofRow?.title === 'renamed by writer' && proofRow?.status === 'done');
   must('a retry written beside a close took effect and cost no close', retryMissing === 0, `${rounds2 - retryMissing}/${rounds2} rounds retried`);
   must('a start and a close in one round both survived', startMissing === 0, `${rounds2 - startMissing}/${rounds2} rounds started${startNote ? ' — ' + startNote : ''}`);
   must('no writer was refused because the store was busy', busyRefusals === 0, `${busyRefusals} refusal(s)`);
