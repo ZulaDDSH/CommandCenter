@@ -746,7 +746,7 @@ try {
     seedRow({ id: startId, title: `Start ${i}`, text: 'start', status: 'waiting', provider: 'codex', kind: 'light', createdAt: stamp });
     const at = Date.now() + 500;
     const [added, beat, closed, approved, closed2, retried, started] = await Promise.all([
-      spawnJson(childCode(`const t = m.add({ text: 'concurrent add ${i}', title: 'concurrent add ${i}' }); console.log(JSON.stringify({ ok: true, id: t.id }));`, at)),
+      spawnJson(childCode(`const t = m.add({ text: 'concurrent add ${i}', title: 'concurrent add ${i}', direct: true }); console.log(JSON.stringify({ ok: true, id: t.id }));`, at)),
       spawnJson(childCode(`m.heartbeat(); const t = m.get(${JSON.stringify(beatId)}); console.log(JSON.stringify({ ok: !!(t && t.lease), owner: t && t.lease ? t.lease.owner : null }));`, at)),
       spawnJson(childCode(`const r = m.closeTask(${JSON.stringify(closeId)}, 'done', 'closed concurrently', { token: ${JSON.stringify(tok)} }); console.log(JSON.stringify({ ok: !!r.ok, code: r.code || null }));`, at)),
       spawnJson(childCode(`const r = m.approve(${JSON.stringify(fieldId)}, { title: 'renamed by writer' }); console.log(JSON.stringify({ ok: !!r }));`, at)),
@@ -782,14 +782,14 @@ try {
   fs.mkdirSync(path.dirname(storeLockFile), { recursive: true });
   fs.writeFileSync(storeLockFile, 'held by the check');
   const beforeCount = readStore().length;
-  const busy = await spawnJson(childCode(`const t = m.add({ text: 'must not land', title: 'must not land' }); console.log(JSON.stringify({ ok: true, id: t.id }));`, Date.now()));
+  const busy = await spawnJson(childCode(`const t = m.add({ text: 'must not land', title: 'must not land', direct: true }); console.log(JSON.stringify({ ok: true, id: t.id }));`, Date.now()));
   must('it refuses instead of writing stale state', busy?.ok === false && /busy|another writer/i.test(String(busy?.error ?? '')), String(busy?.error ?? 'wrote anyway').slice(0, 140));
   must('the refused writer changed nothing', readStore().length === beforeCount, `${readStore().length} rows vs ${beforeCount}`);
   fs.unlinkSync(storeLockFile);
   fs.writeFileSync(storeLockFile, 'left by a crashed writer');
   const oldMtime = new Date(Date.now() - 90000);
   fs.utimesSync(storeLockFile, oldMtime, oldMtime);
-  const broke = await spawnJson(childCode(`const t = m.add({ text: 'after a stale lock', title: 'after a stale lock' }); console.log(JSON.stringify({ ok: true, id: t.id }));`, Date.now()));
+  const broke = await spawnJson(childCode(`const t = m.add({ text: 'after a stale lock', title: 'after a stale lock', direct: true }); console.log(JSON.stringify({ ok: true, id: t.id }));`, Date.now()));
   must('a stale lock is broken instead of blocking forever', !!broke?.id, broke?.id ? `added ${broke.id}` : String(broke?.error ?? 'no id').slice(0, 140));
   must('the broken lock is cleaned up', !fs.existsSync(storeLockFile));
 
