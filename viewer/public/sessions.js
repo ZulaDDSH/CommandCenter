@@ -9,20 +9,20 @@ const minsStr=m=>m>=60?Math.floor(m/60)+'h '+(m%60)+'m':m+'m';
 const oneLine=s=>String(s||'').replace(/\s+/g,' ').trim();
 const opened=new Set(),expanded=new Set(),selected=new Set();let bulkBusy=false,showArch=false,sessionProvider='all',sessionState='all',sessionQuery='',sessionPage=0,teamFilter='all',teamSearch='',teamDraft='';
 const SESSION_PAGE_SIZE=25,sessionKey=s=>JSON.stringify([s.provider,s.id]);
-let historyRepos=null,historyRepo='',historyPage=0,historyData=null,historyToken=0;
-async function loadHistory(){
- const token=++historyToken;
- try{if(!historyRepos){const r=await fetch('/commit-history');if(!r.ok)throw Error('Could not load repositories');historyRepos=(await r.json()).repositories;historyRepo=historyRepos.some(r=>r.key===historyRepo)?historyRepo:(historyRepos[0]?.key||'')}
+let historyRepos=null,historyRepo='',historyPage=0,historyData=null,historyToken=0,historyTimer=0;
+async function loadHistory(refresh=false){
+ clearTimeout(historyTimer);const token=++historyToken;
+ try{if(!historyRepos){const r=await fetch('/commit-history',{signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('Could not load repositories');historyRepos=(await r.json()).repositories;historyRepo=historyRepos.some(r=>r.key===historyRepo)?historyRepo:(historyRepos[0]?.key||'')}
   if(token!==historyToken)return;
-  if(historyRepo){const r=await fetch('/commit-history?repo='+encodeURIComponent(historyRepo)+'&page='+historyPage);const x=await r.json();if(!r.ok)throw Error(x.error||'Could not load commits');if(token===historyToken)historyData=x}else historyData={commits:[]};
+  if(historyRepo){const r=await fetch('/commit-history?repo='+encodeURIComponent(historyRepo)+'&page='+historyPage+(refresh?'&refresh=1':''),{signal:AbortSignal.timeout(20000)});const x=await r.json();if(!r.ok)throw Error(x.error||'Could not load commits');if(token===historyToken){historyData=x;if(x.matching)historyTimer=setTimeout(()=>{if(tab==='sessions'&&sessionProvider==='history')loadHistory()},2000)}}else historyData={commits:[]};
  }catch(e){if(token===historyToken)historyData={error:e.message}}finally{if(token===historyToken&&tab==='sessions'&&sessionProvider==='history')renderSessions($('prov'),lastList,lastTasks,lastExtras)}
 }
 function historyHtml(){
  if(!historyData)return '<div class="empty">Loading commit history…</div>';
  if(historyData.error)return '<div class="tk-warn">'+esc(historyData.error)+'</div><button class="pill" data-history-refresh>Retry</button>';
  const options=(historyRepos||[]).map(r=>'<option value="'+esc(r.key)+'"'+(historyRepo===r.key?' selected':'')+'>'+esc(r.dir)+'</option>').join('');
- const rows=historyData.commits.map(c=>'<tr><td><code>'+esc(c.hash.slice(0,12))+'</code></td><td>'+esc(c.subject)+'</td><td>'+esc(c.author)+'</td><td>'+esc(stamp(c.date))+'</td><td>'+esc(c.matches.length?'Possible: '+c.matches.join(', '):'Unattributed')+'</td></tr>').join('');
- return '<div class="session-toolbar"><label><span>Repository</span><select id="history-repo">'+options+'</select></label><button class="pill" data-history-refresh>Refresh</button></div><p class="pg-hint">All locally available commits on Git refs in the selected project or a recorded task repository. Session matches are possible matches, not proof of authorship. Removed repositories and commits no longer reachable from refs cannot be shown.</p>'+(rows?'<div class="session-table-wrap"><table class="ss"><thead><tr><th>Commit</th><th>Message</th><th>Author</th><th>Date</th><th>Session match</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No commits or available repositories.</div>')+'<div class="archive-pager"><span>Page '+(historyPage+1)+'</span><button class="pill" data-history-page="prev"'+(!historyPage?' disabled':'')+'>Previous</button><button class="pill" data-history-page="next"'+(!historyData.more?' disabled':'')+'>Next</button></div>';
+ const rows=historyData.commits.map(c=>'<tr><td><code>'+esc(c.hash.slice(0,12))+'</code></td><td>'+esc(c.subject)+'</td><td>'+esc(c.author)+'</td><td>'+esc(stamp(c.date))+'</td><td>'+esc(c.matches.length?'Possible: '+c.matches.join(', '):historyData.matching?'Checking...':'Unattributed')+'</td></tr>').join('');
+ return '<div class="session-toolbar"><label><span>Repository</span><select id="history-repo">'+options+'</select></label><button class="pill" data-history-refresh>Refresh</button></div><p class="pg-hint">All locally available commits on Git refs in the selected project or a recorded task repository. Session matches are possible matches, not proof of authorship. Matching continues after commits load. Removed repositories and commits no longer reachable from refs cannot be shown.</p>'+(rows?'<div class="session-table-wrap"><table class="ss"><thead><tr><th>Commit</th><th>Message</th><th>Author</th><th>Date</th><th>Session match</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No commits or available repositories.</div>')+'<div class="archive-pager"><span>Page '+(historyPage+1)+'</span><button class="pill" data-history-page="prev"'+(!historyPage?' disabled':'')+'>Previous</button><button class="pill" data-history-page="next"'+(!historyData.more?' disabled':'')+'>Next</button></div>';
 }
 let cur=null,timer=0,token=0,lastRaw='',opener=null,lastList=null,lastTasks=null,lastExtras=null,viewMode='chat';
 
@@ -174,7 +174,7 @@ function renderSessions(el,list,tasks,extras){
   if(r.ok){teamDraft='';if(input)input.value='';await PAGES.sessions(el,true);if(wasFocused)el.querySelector('#team-note')?.focus()}else alert('Could not post to team board.');
  };
  root.onclick=async e=>{
-  if(e.target.closest('[data-history-refresh]')){historyRepos=null;historyData=null;loadHistory();reload();return}
+  if(e.target.closest('[data-history-refresh]')){historyRepos=null;historyData=null;loadHistory(true);reload();return}
   const hp=e.target.closest('[data-history-page]');if(hp){historyPage+=hp.dataset.historyPage==='next'?1:-1;historyData=null;loadHistory();reload();return}
   if(e.target.closest('[data-archive-selected]')){if(bulkBusy||!selected.size)return;const chosen=(list||[]).filter(s=>selected.has(sessionKey(s))&&!s.archived);if(!chosen.length)return;if(!confirm('Archive '+chosen.length+' selected session'+(chosen.length===1?'':'s')+'?'))return;bulkBusy=true;gen++;reload();const failed=[];for(const s of chosen){try{const r=await fetch('/session/meta?p='+enc(s.provider)+'&id='+enc(s.id)+'&a=archive',{method:'POST'});if(!r.ok){const x=await r.json().catch(()=>({}));failed.push((s.title||s.id)+': '+(x.error||'Could not archive'))}else selected.delete(sessionKey(s))}catch{failed.push((s.title||s.id)+': Could not reach the panel')}}bulkBusy=false;if(tab==='sessions')await PAGES.sessions(el,true);if(failed.length)alert('Some sessions could not be archived:\n'+failed.join('\n'));return}
   if(bulkBusy)return;

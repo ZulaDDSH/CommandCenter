@@ -392,6 +392,12 @@ console.log('real server routes');
     for (let i = 0; i < 100 && !up && child.exitCode == null; i++) { try { up = (await fetch(`${base}/auto-dispatch`, { signal: AbortSignal.timeout(1500) })).ok; } catch { await sleep(250); } }
     must('the panel answers GET /auto-dispatch', up);
     if (up) {
+      for (const icon of ['/favicon.svg', '/favicon.ico']) {
+        const response = await fetch(base + icon);
+        must(icon + ' serves the app icon', response.ok && response.headers.get('content-type') === 'image/svg+xml' && (await response.text()).startsWith('<svg'));
+      }
+    }
+    if (up) {
       const g = await (await fetch(`${base}/auto-dispatch`)).json();
       must('server GET starts disabled with an empty queue', g.enabled === false && g.queueCount === 0 && Array.isArray(g.queue));
       const p = await fetch(`${base}/auto-dispatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) });

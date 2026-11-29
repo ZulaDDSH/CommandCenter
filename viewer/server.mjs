@@ -244,11 +244,11 @@ function loadSessions() {
 }
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const staticFile = p => p === '/' ? 'index.html' : /^\/[\w-]+\.(js|css)$/.test(p) && fs.existsSync(path.join(PUBLIC, p.slice(1))) ? p.slice(1) : null;
+const staticFile = p => p === '/' ? 'index.html' : p === '/favicon.ico' ? 'favicon.svg' : /^\/[\w-]+\.(js|css|svg)$/.test(p) && fs.existsSync(path.join(PUBLIC, p.slice(1))) ? p.slice(1) : null;
 const ROUTES = [];
 const ROUTES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../lib/routes');
 for (const f of fs.readdirSync(ROUTES_DIR).filter(f => f.endsWith('.mjs')).sort()) ROUTES.push((await import(pathToFileURL(path.join(ROUTES_DIR, f)).href)).default);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const sameOrigin = req => !req.headers.origin || [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin);
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
 const readBody = (req, max) => new Promise((ok, fail) => {
@@ -367,6 +367,7 @@ const disprovalPrStatus = createDisprovalStatus(async repo => {
   }));
   return callReviewMcpTool('review_list_prs', { repo }, { token });
 });
+let historyRepoCache = null;
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), q = k => u.searchParams.get(k) ?? '';
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) return send(res, 421, 'wrong host', 'text/plain');
@@ -649,14 +650,19 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/diff') return send(res, 200, fileDiff(q('slug'), q('file')), 'text/plain; charset=utf-8');
     if (u.pathname === '/sessions') return send(res, 200, allSessions());
     if (u.pathname === '/commit-history') {
-      const repos = await repositories([...tasks.list(), { cwd: config().projectDir }]);
+      if (!historyRepoCache || historyRepoCache.until < Date.now()) {
+        const pending = repositories([...tasks.list(), { cwd: config().projectDir }]);
+        historyRepoCache = { until: Date.now() + 15000, pending };
+        pending.catch(() => { if (historyRepoCache?.pending === pending) historyRepoCache = null; });
+      }
+      const repos = await historyRepoCache.pending;
       const key = q('repo');
       if (!key) return send(res, 200, { repositories: repos.map(({ key, dir }) => ({ key, dir })) });
       const repo = repos.find(r => r.key === key);
       if (!repo) return send(res, 404, { error: 'Repository is no longer available.' });
       const page = Number(q('page') || 0);
       if (!Number.isSafeInteger(page) || page < 0 || page > 1000000) return send(res, 400, { error: 'Invalid page.' });
-      try { return send(res, 200, await commitHistory(repo, tasks.list(), page)); }
+      try { return send(res, 200, await commitHistory(repo, tasks.list(), page, { defer: true, refresh: q('refresh') === '1' })); }
       catch (e) { return send(res, 500, { error: `Could not read commit history: ${e.message}` }); }
     }
     if (u.pathname === '/team-feed') return send(res, 200, teamFeed());

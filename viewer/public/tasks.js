@@ -58,6 +58,22 @@ function usageDrawer(budget){
  const providers=(budget&&budget.providers)||{},order=['freebuff','codex','cursor','opencode','claude','antigravity'];
  return '<section role="region" id="home-usage" class="home-usage'+(usageOpen?' is-open':'')+'" aria-label="Model usage" aria-hidden="'+(!usageOpen)+'"'+(usageOpen?'':' inert')+'><div class="usage-head"><div><h2>Model usage</h2><p>Remaining usage by provider</p></div><div class="usage-actions"><button type="button" class="pill" data-tk="usage-refresh">Refresh</button><button type="button" class="pill" data-tk="usage-close" aria-label="Close usage">Close</button></div></div><div class="usage-tabs" aria-label="Usage providers">'+order.map(p=>'<button type="button" class="pill'+(p===usageProvider?' on':'')+'" data-tk="usage-provider" data-p="'+p+'" aria-pressed="'+(p===usageProvider)+'">'+esc(P[p])+'</button>').join('')+'</div><div id="home-usage-body" class="usage-body"><h3>'+esc(P[usageProvider])+'</h3><div class="usage-notice" role="status">'+esc(usageNotice)+'</div>'+(budget?.error?'<div class="usage-empty">'+esc(budget.error)+'</div>':budget?usageDetails(usageProvider,providers[usageProvider]):'<div class="usage-empty">Loading usage...</div>')+'</div></section>';
 }
+function activePrs(tasks){
+ const grouped=new Map();
+ for(const t of tasks.filter(isRun)){
+  const match=String(t.title||'').match(/(?:https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/|\b([\w.-]+)\/([\w.-]+)#)(\d+)/i);
+  if(!match)continue;
+  const owner=match[1]||match[3],repo=match[2]||match[4],number=match[5],key=(owner+'/'+repo+'#'+number).toLowerCase();
+  if(!grouped.has(key))grouped.set(key,{owner,repo,number,tasks:[]});
+  grouped.get(key).tasks.push(t);
+ }
+ return [...grouped.values()];
+}
+function activePrSection(tasks,available){
+ const prs=activePrs(tasks);
+ return '<section class="overview-section overview-prs"><div class="overview-section-head"><div><h2>Active pull requests</h2><p>From running task titles · '+prs.length+' '+(prs.length===1?'PR':'PRs')+'</p></div>'+btn('tab','Open Director','',' data-t="director"')+'</div>'
+  +(prs.length?'<div class="active-pr-list">'+prs.map(pr=>'<article class="active-pr"><div><a href="https://github.com/'+encodeURIComponent(pr.owner)+'/'+encodeURIComponent(pr.repo)+'/pull/'+encodeURIComponent(pr.number)+'" target="_blank" rel="noopener">'+esc(pr.repo)+' #'+esc(pr.number)+' ↗</a><span>'+esc(pr.owner)+'</span></div><div class="active-pr-tasks">'+pr.tasks.map(t=>'<div><span class="active-pr-state">'+esc(t.status==='starting'?'Starting':'Working')+'</span> '+esc(t.title||t.id)+' <span class="m">'+esc(P[t.ranOn||t.provider]||t.ranOn||t.provider||'')+(t.model?' · '+esc(t.model):'')+'</span></div>').join('')+'</div></article>').join('')+'</div>':'<div class="tk-empty">'+(available?'No running tasks with an identifiable PR in their title.':'Could not load tasks.')+'</div>')+'</section>';
+}
 PAGES.home=async el=>{
  if(busy.home)return;busy.home=1;
  try{
@@ -71,7 +87,7 @@ PAGES.home=async el=>{
   const taskCount=t&&Array.isArray(t.tasks),metric=(value,label,detail)=>'<div class="overview-metric"><span>'+label+'</span><b>'+esc(value)+'</b><small>'+detail+'</small></div>';
   const html='<div id="hm-root" class="tk home-page"><div class="overview-heading"><div><h1>Workspace overview</h1><p>'+esc(hello)+'</p></div><div class="overview-actions"><button type="button" class="pill home-usage-trigger" data-tk="usage-open" aria-controls="home-usage" aria-expanded="'+usageOpen+'">Model usage</button><button type="button" class="pill primary" data-tk="tab" data-t="director">Open Director →</button></div></div>'+health(t)
    +'<div class="overview-metrics" aria-label="Workspace status">'+metric(taskCount?run:'—','Running tasks','Currently working')+metric(taskCount?wait:'—','Waiting tasks','Waiting to start')+metric(Array.isArray(sessions)?recent.length:'—','Recent activity','Showing up to 6 sessions')+'</div>'
-   +'<div class="overview-grid"><section class="overview-section overview-activity"><div class="overview-section-head"><div><h2>Recent session activity</h2><p>Session updates alone do not prove a process is running.</p></div>'+btn('tab','View all','',' data-t="sessions"')+'</div>'
+   +'<div class="overview-grid">'+activePrSection(tasks,taskCount)+'<section class="overview-section overview-activity"><div class="overview-section-head"><div><h2>Recent session activity</h2><p>Session updates alone do not prove a process is running.</p></div>'+btn('tab','View all','',' data-t="sessions"')+'</div>'
    +sessionWarnings.map(s=>'<div class="tk-warn">'+esc(s.title)+'</div>').join('')
    +(recent.length?'<div class="tk-rows">'+recent.map(s=>'<button type="button" class="tk-row" data-tk="open" data-p="'+esc(s.provider)+'" data-id="'+esc(s.id)+'">'+badge(s.provider)+'<span class="tk-rt">'+esc(s.title||s.id)+'</span><span class="m">'+esc(s.live||'')+'</span></button>').join('')+'</div>':'<div class="tk-empty">'+(Array.isArray(sessions)?'No recent session updates.':'Could not load sessions.')+'</div>')+'</section>'
    +'<section class="overview-section overview-quick"><div class="overview-section-head"><div><h2>Quick access</h2><p>Go directly to your work.</p></div></div><div class="home-nav" aria-label="Workspace pages">'
