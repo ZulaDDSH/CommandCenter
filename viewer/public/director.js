@@ -5,7 +5,7 @@ const PR={1:'P1 highest',2:'P2 high',3:'P3 normal',4:'P4 low',5:'P5 lowest'};
 const LIVE=['waiting','starting','running'];
 const SAY=x=>x==='running'?'working':x;
 const CLS={done:'ok',running:'stage-working',starting:'stage-working',failed:'bad',interrupted:'warn'};
-let d=null,busy=0,saving=0,msg='',err='',panel='',defaultsOpen=false,curId='',orchGen=0,setup=null,setupAt=0,models=null,modelsAt=0,modelsGen=0,orch=null,budget=null,board=null,stick=true,auto=null,autoBusy=0;
+let d=null,busy=0,saving=0,msg='',err='',panel='models',defaultsOpen=false,curId='',orchGen=0,setup=null,setupAt=0,models=null,modelsAt=0,modelsGen=0,orch=null,budget=null,board=null,stick=true,auto=null,autoBusy=0;
 const openProviders=new Set();
 const tasksEl=document.createElement('div');tasksEl.id='dr-tasks';
 const NAMES={freebuff:'Freebuff',codex:'Codex',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',antigravity:'Antigravity'};
@@ -132,7 +132,7 @@ function autoBar(){
 
 function build(){
  const g=current(),need=d.needsYou||[],dis=d.dispatcher,gs=(d.goals||[]).slice().sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
- let h='<div id="dr-root" class="tk director-page"><div class="cc-pagehead"><div><div class="tk-hello">Your workspace</div><p class="cc-lead">Set a goal, follow the work, and keep your team moving.</p></div>'+autoBar()+'</div>';
+ let h='<div id="dr-root" class="tk director-page"><div class="cc-pagehead"><div><div class="tk-hello">Director</div><p class="cc-lead">Give your team a goal and follow the work as it happens.</p></div>'+autoBar()+'</div>';
  if(d.config&&d.config.readError)h+='<div class="tk-bad"><b>config.json could not be read</b> ('+esc(d.config.readError)+'). The panel is using defaults. Saving a setting first copies the unreadable file to config.json.unreadable-*, so nothing is lost.</div>';
  if(dis&&(!dis.lastTick||Date.now()-dis.lastTick>15000||dis.error))h+='<div class="tk-bad"><b>The task dispatcher is not running.</b> '+esc(dis.error||'')+' Waiting tasks will not start.</div>';
  if(err)h+='<div class="tk-err">'+esc(err)+'</div>';

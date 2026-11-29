@@ -68,19 +68,20 @@ PAGES.home=async el=>{
   const recent=(Array.isArray(sessions)?sessions:[]).filter(s=>s.id&&!s.archived&&['running','reported','recent'].includes(s.live)).sort((a,b)=>b.mtime-a.mtime).slice(0,6);
   const sessionWarnings=(Array.isArray(sessions)?sessions:[]).filter(s=>!s.id&&!s.note);
   const notes=(Array.isArray(board)?board:[]).slice(-3).reverse();
-  const html='<div id="hm-root" class="tk home-page"><div class="home-intro"><h1>Workspace overview</h1><p>'+esc(hello)+'</p><button type="button" class="pill home-usage-trigger" data-tk="usage-open" aria-controls="home-usage" aria-expanded="'+usageOpen+'">Model usage</button></div>'+health(t)
-   +'<div class="home-nav" aria-label="Workspace pages"><div class="home-nav-heading">WORKSPACE</div>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="director"><span><b>Director</b><small>Plan and follow work</small></span><span aria-hidden="true">→</span></button>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="sessions"><span><b>Sessions</b><small>Open conversations and see their status</small></span><span aria-hidden="true">→</span></button>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="disprovals"><span><b>Disprovals</b><small>Review findings and send selected evidence</small></span><span aria-hidden="true">→</span></button>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="debug"><span><b>Debug</b><small>Check connections and inspect task logs</small></span><span aria-hidden="true">→</span></button>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="archive"><span><b>Archive</b><small>Find previous work</small></span><span aria-hidden="true">→</span></button>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="setup"><span><b>Setup</b><small>Manage providers and preferences</small></span><span aria-hidden="true">→</span></button></div>'
-   +'<div class="tk-h">Recent session activity '+btn('tab','View all','',' data-t="sessions"')+'</div><div class="m">Session updates alone do not prove a process is running.</div>'
+  const taskCount=t&&Array.isArray(t.tasks),metric=(value,label,detail)=>'<div class="overview-metric"><span>'+label+'</span><b>'+esc(value)+'</b><small>'+detail+'</small></div>';
+  const html='<div id="hm-root" class="tk home-page"><div class="overview-heading"><div><h1>Workspace overview</h1><p>'+esc(hello)+'</p></div><div class="overview-actions"><button type="button" class="pill home-usage-trigger" data-tk="usage-open" aria-controls="home-usage" aria-expanded="'+usageOpen+'">Model usage</button><button type="button" class="pill primary" data-tk="tab" data-t="director">Open Director →</button></div></div>'+health(t)
+   +'<div class="overview-metrics" aria-label="Workspace status">'+metric(taskCount?run:'—','Running tasks','Currently working')+metric(taskCount?wait:'—','Waiting tasks','Waiting to start')+metric(Array.isArray(sessions)?recent.length:'—','Recent activity','Showing up to 6 sessions')+'</div>'
+   +'<div class="overview-grid"><section class="overview-section overview-activity"><div class="overview-section-head"><div><h2>Recent session activity</h2><p>Session updates alone do not prove a process is running.</p></div>'+btn('tab','View all','',' data-t="sessions"')+'</div>'
    +sessionWarnings.map(s=>'<div class="tk-warn">'+esc(s.title)+'</div>').join('')
-   +(recent.length?'<div class="tk-rows">'+recent.map(s=>'<button type="button" class="tk-row" data-tk="open" data-p="'+esc(s.provider)+'" data-id="'+esc(s.id)+'">'+badge(s.provider)+'<span class="tk-rt">'+esc(s.title||s.id)+'</span><span class="m">'+esc(s.live||'')+'</span></button>').join('')+'</div>':'<div class="tk-empty">'+(Array.isArray(sessions)?'No recent session updates.':'Could not load sessions.')+'</div>')
-   +'<div class="tk-h">Latest board notes '+btn('tab','Open Director','',' data-t="director"')+'</div>'
-   +(notes.length?notes.map(n=>'<div class="note"><div class="m"><b>'+esc(n.from)+'</b></div><div class="t">'+md(String(n.text||'').slice(0,300))+'</div></div>').join(''):'<div class="tk-empty">'+(Array.isArray(board)?'No notes yet.':'Could not load board notes.')+'</div>')+usageDrawer(budget)+'</div>';
+   +(recent.length?'<div class="tk-rows">'+recent.map(s=>'<button type="button" class="tk-row" data-tk="open" data-p="'+esc(s.provider)+'" data-id="'+esc(s.id)+'">'+badge(s.provider)+'<span class="tk-rt">'+esc(s.title||s.id)+'</span><span class="m">'+esc(s.live||'')+'</span></button>').join('')+'</div>':'<div class="tk-empty">'+(Array.isArray(sessions)?'No recent session updates.':'Could not load sessions.')+'</div>')+'</section>'
+   +'<section class="overview-section overview-quick"><div class="overview-section-head"><div><h2>Quick access</h2><p>Go directly to your work.</p></div></div><div class="home-nav" aria-label="Workspace pages">'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="sessions"><span><b>Sessions</b><small>Conversations and commits</small></span><span aria-hidden="true">→</span></button>'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="disprovals"><span><b>Disprovals</b><small>Review finding evidence</small></span><span aria-hidden="true">→</span></button>'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="archive"><span><b>Archive</b><small>Find previous sessions</small></span><span aria-hidden="true">→</span></button>'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="debug"><span><b>Debug</b><small>Checks and task logs</small></span><span aria-hidden="true">→</span></button>'
+   +'<button type="button" class="home-link" data-tk="tab" data-t="setup"><span><b>Setup</b><small>Agents and preferences</small></span><span aria-hidden="true">→</span></button></div></section>'
+   +'<section class="overview-section overview-notes"><div class="overview-section-head"><div><h2>Latest board notes</h2><p>Updates from your team.</p></div>'+btn('tab','Open Director','',' data-t="director"')+'</div>'
+   +(notes.length?notes.map(n=>'<div class="note"><div class="m"><b>'+esc(n.from)+'</b></div><div class="t">'+md(String(n.text||'').slice(0,300))+'</div></div>').join(''):'<div class="tk-empty">'+(Array.isArray(board)?'No notes yet.':'Could not load board notes.')+'</div>')+'</section></div>'+usageDrawer(budget)+'</div>';
   put(el,'home','hm-root',html);
  }finally{busy.home=0}};
 

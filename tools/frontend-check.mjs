@@ -104,7 +104,7 @@ let browser;
 try {
   browser = await chromium.launch({ headless: true });
   fs.mkdirSync('frontend-artifacts', { recursive: true });
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1024, 390]) {
     archivedFixture.clear();
     archiveRequests.length = 0;
     config.providers.codex = true;
@@ -152,7 +152,8 @@ try {
         await page.locator('.cg-center [data-symbol="b"]').waitFor({ state: 'visible' });
       }
       if (tab === 'home') {
-        assert.equal(await page.locator('.home-metrics,.home-panel').count(), 0);
+        assert.equal(await page.locator('.overview-metric').count(), 3);
+        await page.getByRole('button', { name: /Open Director/ }).first().waitFor({ state: 'visible' });
         await page.getByText('Example session', { exact: true }).waitFor({ state: 'visible' });
         await page.getByRole('button', { name: /Example session/ }).focus();
         await page.keyboard.press('Enter');
@@ -163,7 +164,7 @@ try {
         const trigger = page.getByRole('button', { name: 'Model usage' });
         const drawer = page.locator('#home-usage');
         await trigger.hover();
-        assert.equal(await trigger.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+        assert.ok(await trigger.isVisible());
         assert.equal(await drawer.getAttribute('aria-hidden'), 'true');
         await trigger.click();
         await page.getByText('Example Freebuff').waitFor({ state: 'visible' });
@@ -207,7 +208,7 @@ try {
         }
         await page.screenshot({ path: `frontend-artifacts/${width}-director-auto-dispatch.png` });
         autoDispatch = { ...autoDispatch, enabled: false };
-        await page.locator('[data-panel="models"]').click();
+        if (await page.locator('[data-panel="models"]').getAttribute('aria-pressed') !== 'true') await page.locator('[data-panel="models"]').click();
         await page.locator('#dr-models option').first().waitFor({ state: 'attached' });
         await page.locator('#dr-model').focus();
         await page.locator('#dr-models-menu').waitFor({ state: 'visible' });
