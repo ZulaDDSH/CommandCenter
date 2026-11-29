@@ -61,16 +61,24 @@ function usageDrawer(budget){
 PAGES.home=async el=>{
  if(busy.home)return;busy.home=1;
  try{
-  const [t,budget]=await Promise.all([j('/tasks?brief=1'),usageOpen?getBudget():Promise.resolve(null)]);
+  const [t,budget,sessions,board]=await Promise.all([j('/tasks?brief=1'),usageOpen?getBudget():Promise.resolve(null),j('/sessions'),j('/board?json=1')]);
   if(tab!=='home')return;
   const tasks=t?.tasks||[],run=tasks.filter(isRun).length,wait=tasks.filter(x=>x.status==='waiting').length;
   const hello=run||wait?[run?plural(run,'task')+' running':'',wait?plural(wait,'task')+' waiting':''].filter(Boolean).join(' · '):'No Command Center tasks are running.';
+  const recent=(Array.isArray(sessions)?sessions:[]).filter(s=>s.id&&!s.archived&&['running','reported','recent'].includes(s.live)).sort((a,b)=>b.mtime-a.mtime).slice(0,6);
+  const sessionWarnings=(Array.isArray(sessions)?sessions:[]).filter(s=>!s.id&&!s.note);
+  const notes=(Array.isArray(board)?board:[]).slice(-3).reverse();
   const html='<div id="hm-root" class="tk home-page"><div class="home-intro"><div class="cc-eyebrow">WORKSPACE / OVERVIEW</div><h1>Your command center</h1><p>'+esc(hello)+'</p><button type="button" class="pill home-usage-trigger" data-tk="usage-open" aria-controls="home-usage" aria-expanded="'+usageOpen+'">Model usage</button></div>'+health(t)
    +'<div class="home-nav" aria-label="Workspace pages"><div class="home-nav-heading">WORKSPACE</div>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="director"><span><b>Director</b><small>Plan and follow work</small></span><span aria-hidden="true">→</span></button>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="sessions"><span><b>Sessions</b><small>Open conversations and see their status</small></span><span aria-hidden="true">→</span></button>'
    +'<button type="button" class="home-link" data-tk="tab" data-t="archive"><span><b>Archive</b><small>Find previous work</small></span><span aria-hidden="true">→</span></button>'
-   +'<button type="button" class="home-link" data-tk="tab" data-t="setup"><span><b>Setup</b><small>Manage providers and preferences</small></span><span aria-hidden="true">→</span></button></div>'+usageDrawer(budget)+'</div>';
+   +'<button type="button" class="home-link" data-tk="tab" data-t="setup"><span><b>Setup</b><small>Manage providers and preferences</small></span><span aria-hidden="true">→</span></button></div>'
+   +'<div class="tk-h">Recent session activity '+btn('tab','View all','',' data-t="sessions"')+'</div><div class="m">Session updates alone do not prove a process is running.</div>'
+   +sessionWarnings.map(s=>'<div class="tk-warn">'+esc(s.title)+'</div>').join('')
+   +(recent.length?'<div class="tk-rows">'+recent.map(s=>'<button type="button" class="tk-row" data-tk="open" data-p="'+esc(s.provider)+'" data-id="'+esc(s.id)+'">'+badge(s.provider)+'<span class="tk-rt">'+esc(s.title||s.id)+'</span><span class="m">'+esc(s.live||'')+'</span></button>').join('')+'</div>':'<div class="tk-empty">'+(Array.isArray(sessions)?'No recent session updates.':'Could not load sessions.')+'</div>')
+   +'<div class="tk-h">Latest board notes '+btn('tab','Open Director','',' data-t="director"')+'</div>'
+   +(notes.length?notes.map(n=>'<div class="note"><div class="m"><b>'+esc(n.from)+'</b></div><div class="t">'+md(String(n.text||'').slice(0,300))+'</div></div>').join(''):'<div class="tk-empty">'+(Array.isArray(board)?'No notes yet.':'Could not load board notes.')+'</div>')+usageDrawer(budget)+'</div>';
   put(el,'home','hm-root',html);
  }finally{busy.home=0}};
 
