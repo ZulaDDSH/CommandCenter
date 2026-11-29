@@ -20,7 +20,7 @@ let autoDispatch = { enabled: false, queueCount: 2, activeCount: 3, escalatedCou
 let orch = { orchestrator: { mode: 'orchestrated', provider: 'codex' }, team: [], workerModels: {}, efforts: { codex: ['low', 'high'] } };
 let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Fix PR example/repo#12', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
 const initialTeamItems = teamItems.map(item => ({ ...item }));
-let pendingRepoStatus = 'checking';
+let pendingRepoStatus = 'checking', delaySpawn = false, spawnResponded = false, spawnReceived = 0;
 const reply = pathname => ({
   '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [{ from: 'director', text: 'Example board note', at: stamp }],
   '/tasks': { tasks: [task, runningTask], dispatcher: { lastTick: now } },
@@ -94,6 +94,11 @@ const server = http.createServer((req, res) => {
     const body = p === 'route' ? { provider: 'codex', model: 'example-model', why: 'Available' } : p === 'fbmodels' ? { rows: [] } : { today: { left: '20:00', limit: 24 }, month: { left: 0, limit: 0 }, open: [], fetchedAt: now };
     res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(body));
   }
+  if (url.pathname === '/spawn-check' && delaySpawn) {
+    spawnReceived++;
+    setTimeout(() => { spawnResponded = true; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(reply('/spawn-check'))); }, 4000);
+    return;
+  }
   const body = reply(url.pathname);
   if (body !== undefined) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(body)); }
   const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -122,14 +127,23 @@ try {
     const pages = [['home', '#hm-root'], ['director', '#dr-root'], ['disprovals', '.dp-card[data-k="finding-1"]'], ['sessions', '.session-table-wrap'], ['graph', '.cg-page'], ['archive', '.archive'], ['ext', '.ext'], ['guide', '#pg-guide'], ['debug', '#pg-debug'], ['setup', '#pg-setup']];
     for (const [index, [tab, selector]] of pages.entries()) {
       if (index) await page.locator('#prov').evaluate(el => { el.scrollTop = el.scrollHeight; });
-      if (tab === 'sessions') await page.route('**/sessions', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); }, { times: 1 });
+      if (tab === 'sessions') {
+        await page.route('**/sessions', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); }, { times: 1 });
+        delaySpawn = true; spawnResponded = false; spawnReceived = 0;
+      }
       if (width <= 700) await page.locator('#mobile-nav').selectOption(tab);
       else await page.locator(`#tabs [data-t="${tab}"]`).click();
       if (tab === 'sessions') {
         await page.locator('[data-page-loading]').waitFor({ state: 'visible' });
+        await page.getByRole('navigation', { name: 'Session providers' }).waitFor({ state: 'visible' });
         assert.equal(await page.locator('.disprovals-page').count(), 0);
       }
       await page.locator(selector).waitFor({ state: 'visible' });
+      if (tab === 'sessions') {
+        assert.ok(spawnReceived > 0, 'The optional spawn request was delayed');
+        assert.equal(spawnResponded, false, 'Sessions should render before optional spawn details');
+        delaySpawn = false;
+      }
       if (tab === 'ext') await page.locator('.ext .xsec').first().waitFor({ state: 'visible' });
       if (tab === 'debug') await page.locator('#pg-dbody .pg-tbl').first().waitFor({ state: 'visible' });
       assert.equal(await page.locator('#prov').evaluate(el => el.scrollTop), 0, `${tab} should open at the top`);
@@ -291,9 +305,12 @@ try {
         await page.locator('.srow[data-id="finished-25"] [data-session-select]').check();
         assert.match(await page.locator('[data-archive-selected]').innerText(), /2/);
         const dialogs = [];
-        page.on('dialog', async d => { dialogs.push(d.message()); await d.accept(); });
+        let alertAccepted;
+        const archiveAlert = new Promise(resolve => { alertAccepted = resolve; });
+        page.on('dialog', async d => { dialogs.push(d.message()); await d.accept(); if (d.type() === 'alert') alertAccepted(); });
         await page.locator('[data-archive-selected]').click();
         await page.waitForFunction(() => document.querySelector('[data-archive-selected]')?.textContent.includes('(1)'));
+        await Promise.race([archiveAlert, new Promise((_, reject) => setTimeout(() => reject(new Error('Archive failure alert did not appear')), 10000).unref())]);
         assert.deepEqual([...archiveRequests].sort(), ['finished-0', 'finished-25']);
         assert.ok(archivedFixture.has('finished-25'));
         assert.ok(!archivedFixture.has('finished-0'));

@@ -392,6 +392,10 @@ console.log('real server routes');
     for (let i = 0; i < 100 && !up && child.exitCode == null; i++) { try { up = (await fetch(`${base}/auto-dispatch`, { signal: AbortSignal.timeout(1500) })).ok; } catch { await sleep(250); } }
     must('the panel answers GET /auto-dispatch', up);
     if (up) {
+      const activeTasks = await (await fetch(base + '/tasks?brief=1&active=1')).json();
+      must('active task query excludes finished tasks', Array.isArray(activeTasks.tasks) && activeTasks.tasks.every(t => t.status === 'running' || t.status === 'starting'));
+    }
+    if (up) {
       for (const icon of ['/favicon.svg', '/favicon.ico']) {
         const response = await fetch(base + icon);
         must(icon + ' serves the app icon', response.ok && response.headers.get('content-type') === 'image/svg+xml' && (await response.text()).startsWith('<svg'));

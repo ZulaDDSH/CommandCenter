@@ -141,7 +141,8 @@ function teamViewHtml(feed){
   +listHtml+'</div>';
 }
 
-let gen=0,sessionComposing=false;
+let gen=0,sessionComposing=false,sessionPending=false,sessionDeferred=null;
+function flushSessionRender(){const d=sessionDeferred;sessionDeferred=null;if(d&&d.my===gen&&d.el.isConnected&&tab==='sessions')renderSessions(d.el,d.list,d.tasks,d.extras)}
 function renderSessions(el,list,tasks,extras){
  lastList=list;lastTasks=tasks;lastExtras=extras;
  const fbUsage=extras?.fbUsage||null,sp=extras?.spawn||null,feed=extras?.feed||null;
@@ -160,7 +161,7 @@ function renderSessions(el,list,tasks,extras){
   +(sessionProvider==='history'?historyHtml():sessionProvider==='team'?teamViewHtml(feed)
    :'<div class="session-toolbar"><label><span>Search</span><input id="session-search" type="search" placeholder="Title, model or folder" value="'+esc(sessionQuery)+'"></label><label><span>Activity</span><select id="session-state">'+[['all','All states'],['running','Running (verified)'],['reported','In progress'],['recent','Recent activity'],['idle','Idle'],['stopped','Stopped'],['finished','Done']].map(([id,label])=>'<option value="'+id+'"'+(sessionState===id?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+(arch?'<button class="pill" data-tog="1">'+(showArch?'Hide':'Show')+' archived ('+arch+')</button>':'')+'</div>'
    +'<div class="session-bulk"><label><input type="checkbox" data-select-page'+(visible.some(s=>!s.archived)&&visible.filter(s=>!s.archived).every(s=>selected.has(sessionKey(s)))?' checked':'')+(bulkBusy||!visible.some(s=>!s.archived)?' disabled':'')+'> Select this page</label><button type="button" class="pill" data-archive-selected'+(bulkBusy||!list||!selected.size?' disabled':'')+'>'+(bulkBusy?'Archiving...':'Archive selected ('+selected.size+')')+'</button><button type="button" class="pill" data-clear-selection'+(bulkBusy||!selected.size?' disabled':'')+'>Clear selection</button><span>Selection includes all pages and filters.</span></div>'
-   +(list===null?'<div class="empty">Could not load sessions.</div>':(list||[]).filter(s=>!s.id).map(s=>'<div class="'+(s.note?'pg-hint':'tk-warn')+'">'+esc(s.title)+'</div>').join('')+(visible.length?'<div class="session-scroll-hint">Scroll horizontally to see all session actions.</div><div class="session-table-wrap">'+window.sessTable(visible)+'</div>':'<div class="empty">No active sessions match these filters.</div>'))
+   +(list===null?(extras?.loading?'<div class="empty" role="status" data-page-loading>Loading sessions...</div>':'<div class="empty">Could not load sessions. <button type="button" class="pill" data-sessions-retry>Retry</button></div>'):(list||[]).filter(s=>!s.id).map(s=>'<div class="'+(s.note?'pg-hint':'tk-warn')+'">'+esc(s.title)+'</div>').join('')+(visible.length?'<div class="session-scroll-hint">Scroll horizontally to see all session actions.</div><div class="session-table-wrap">'+window.sessTable(visible)+'</div>':'<div class="empty">No active sessions match these filters.</div>'))
    +'<div class="archive-pager"><span>'+rows.length+' matching · page '+(sessionPage+1)+' of '+pages+'</span><button class="pill" data-session-page="prev"'+(sessionPage===0?' disabled':'')+'>Previous</button><button class="pill" data-session-page="next"'+(sessionPage+1>=pages?' disabled':'')+'>Next</button></div>')
   +'</div>';
  const root=el.firstChild,reload=()=>renderSessions(el,lastList,lastTasks,lastExtras);
@@ -181,7 +182,7 @@ function renderSessions(el,list,tasks,extras){
   if(e.target.closest('[data-clear-selection]')){selected.clear();reload();return}
   if(e.target.closest('[data-open-director]')){setTab('director');return}
   const tf=e.target.closest('[data-team-filter]');if(tf){teamFilter=tf.dataset.teamFilter;reload();return}
-  if(e.target.closest('[data-team-refresh]')){PAGES.sessions(el,true);return}
+  if(e.target.closest('[data-team-refresh], [data-sessions-retry]')){PAGES.sessions(el,true);return}
   const os=e.target.closest('[data-open-session]');if(os){const [p,...rest]=os.dataset.openSession.split(':');window.openSession(p,rest.join(':'));return}
   const provider=e.target.closest('[data-session-provider]');
   if(provider){const prev=sessionProvider;sessionProvider=provider.dataset.sessionProvider;sessionPage=0;reload();el.querySelector('[data-session-provider="'+CSS.escape(sessionProvider)+'"]')?.focus();if(sessionProvider==='history'&&!historyData)loadHistory();if(sessionProvider==='team'&&prev!=='team'&&!feed)PAGES.sessions(el,true);return}
@@ -191,26 +192,29 @@ function renderSessions(el,list,tasks,extras){
  root.onchange=e=>{if(e.target.id==='history-repo'){historyRepo=e.target.value;historyPage=0;historyData=null;loadHistory();reload();return}if(e.target.matches('[data-select-page]')){for(const s of visible.filter(s=>!s.archived))e.target.checked?selected.add(sessionKey(s)):selected.delete(sessionKey(s));reload();el.querySelector('[data-select-page]')?.focus({preventScroll:true});return}if(e.target.matches('[data-session-select]')){const row=e.target.closest('.srow'),s=visible.find(x=>x.id===row.dataset.id&&x.provider===row.dataset.p);if(s)e.target.checked?selected.add(sessionKey(s)):selected.delete(sessionKey(s));reload();el.querySelector('.srow[data-p="'+CSS.escape(row.dataset.p)+'"][data-id="'+CSS.escape(row.dataset.id)+'"] [data-session-select]')?.focus({preventScroll:true});return}if(e.target.id==='session-state')sessionState=e.target.value;else return;sessionPage=0;reload()};
  root.oninput=e=>{if(e.isComposing)return;if(e.target.id==='session-search'){sessionQuery=e.target.value;sessionPage=0;reload()}else if(e.target.id==='team-search'){teamSearch=e.target.value;reload()}else if(e.target.id==='team-note'){teamDraft=e.target.value}};
  root.addEventListener('compositionstart',e=>{if(e.target.id==='session-search'||e.target.id==='team-search')sessionComposing=true});
- root.addEventListener('compositionend',e=>{if(e.target.id==='session-search'){sessionComposing=false;sessionQuery=e.target.value;sessionPage=0;reload()}else if(e.target.id==='team-search'){sessionComposing=false;teamSearch=e.target.value;reload()}else if(e.target.id==='team-note'){teamDraft=e.target.value}});
+ root.addEventListener('compositionend',e=>{if(e.target.id==='session-search'){sessionComposing=false;sessionQuery=e.target.value;sessionPage=0;reload()}else if(e.target.id==='team-search'){sessionComposing=false;teamSearch=e.target.value;reload()}else if(e.target.id==='team-note'){teamDraft=e.target.value}flushSessionRender()});
  el.scrollTop=top;const wrap=el.querySelector('.session-table-wrap');if(wrap)wrap.scrollLeft=left;if(searchId){const x=el.querySelector('#'+searchId);x?.focus();if(cursor!=null)x?.setSelectionRange(cursor,cursor)}else if(control)el.querySelector('#'+control)?.focus({preventScroll:true});
  if(bulkFocus)el.querySelector(bulkFocus==='page'?'[data-select-page]':'[data-archive-selected]')?.focus({preventScroll:true});else if(taskFocus)el.querySelector('[data-task-id="'+CSS.escape(taskFocus)+'"]')?.focus({preventScroll:true});else if(providerFocus)el.querySelector('[data-session-provider="'+CSS.escape(providerFocus)+'"]')?.focus({preventScroll:true});
  if(fk){const t=el.querySelector('.srow[data-p="'+CSS.escape(fk[0])+'"][data-id="'+CSS.escape(fk[1])+'"]');(fk[2]?t?.querySelector('[data-a="'+CSS.escape(fk[2])+'"]'):fk[3]?t?.querySelector('[data-session-open]'):fk[4]?t?.querySelector('[data-session-select]'):null)?.focus({preventScroll:true})}}
 PAGES.sessions=async(el,force=false)=>{
  const ae=document.activeElement;
- if(!force&&(bulkBusy||sessionComposing||(el.contains(ae)&&['SELECT','INPUT','TEXTAREA'].includes(ae.tagName))))return;
- const my=++gen;
- const getJ=u=>fetch(u).then(r=>r.ok?r.json():null).catch(()=>null);
- const [list,taskData,fbUsage,spawn,feed]=await Promise.all([
-  getJ('/sessions'),
-  getJ('/tasks?brief=1'),
-  getJ('/usage?p=freebuff'),
-  getJ('/spawn-check'),
-  sessionProvider==='team'||!lastExtras?.feed?getJ('/team-feed'):Promise.resolve(lastExtras.feed),
- ]);
- const tasks=Array.isArray(taskData?.tasks)?taskData.tasks.filter(t=>t.status==='running'||t.status==='starting'):null;
- if(my!==gen||!el.isConnected||tab!=='sessions')return;
+ if(!force&&(sessionPending||bulkBusy||sessionComposing||(el.contains(ae)&&['SELECT','INPUT','TEXTAREA'].includes(ae.tagName))))return;
+ const my=++gen;sessionPending=true;sessionDeferred=null;
+ let list=lastList,tasks=lastTasks,extras={...(lastExtras||{}),loading:!lastList};
+ const valid=()=>my===gen&&el.isConnected&&tab==='sessions';
+ const show=()=>{if(!valid())return;if(sessionComposing){sessionDeferred={my,el,list,tasks,extras};return}sessionDeferred=null;renderSessions(el,list,tasks,extras)};
  window.sessReload=()=>PAGES.sessions(el,true);
- renderSessions(el,list,tasks,{fbUsage,spawn,feed});
+ show();
+ const getJ=u=>fetch(u,{signal:AbortSignal.timeout(20000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+ try{
+  await Promise.all([
+   getJ('/sessions').then(x=>{list=x;extras.loading=false;show()}),
+   getJ('/tasks?brief=1&active=1').then(x=>{tasks=Array.isArray(x?.tasks)?x.tasks.filter(t=>t.status==='running'||t.status==='starting'):null;show()}),
+   getJ('/usage?p=freebuff').then(x=>{extras.fbUsage=x;show()}),
+   getJ('/spawn-check').then(x=>{extras.spawn=x;show()}),
+   (sessionProvider==='team'?getJ('/team-feed'):Promise.resolve(extras.feed||null)).then(x=>{extras.feed=x;show()}),
+  ]);
+ }finally{if(my===gen)sessionPending=false}
 };
 setInterval(()=>{if(tab==='sessions')PAGES.sessions($('prov'))},10000);
 })();
