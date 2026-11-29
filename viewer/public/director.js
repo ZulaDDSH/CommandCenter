@@ -50,7 +50,7 @@ function picker(){
  return '<div class="dr-picker"><label>Provider<select id="dr-prov">'+(cur?'':'<option value="">Choose…</option>')+us.map(p=>'<option value="'+esc(p)+'"'+(p===cur?' selected':'')+'>'+esc(NAMES[p]||p)+'</option>').join('')+'</select></label>'
   +'<label>Reasoning<select id="dr-eff"'+(ef.length?'':' disabled')+'><option value="">Default</option>'+ef.map(e=>'<option value="'+e+'"'+(o.effort===e?' selected':'')+'>'+e+'</option>').join('')+'</select></label>'
   +'<label class="dr-picker-model">Model'+modelInput('id="dr-model"','dr-models',cur?o.model:'',cur?'Provider default':'Choose a provider first',rows,!cur)+'<span class="dr-field-hint">Select or type a model ID. Saved when you leave the field.</span></label></div>'
-  +(!us.length?'<div class="m">No provider is turned on and installed. Turn one on in Setup.</div>':o.mode!=='orchestrated'?'<div class="m">Choose a provider to turn the Director on.</div>':!cur?'<div class="m">The panel chooses an available Director provider until you select one.</div>':'');
+  +(!us.length?'<div class="m">No provider is turned on and installed. Turn one on in Setup.</div>':o.mode!=='orchestrated'||!cur?'<div class="m">Choose a provider to turn the Director on.</div>':'');
 }
 
 function team(){

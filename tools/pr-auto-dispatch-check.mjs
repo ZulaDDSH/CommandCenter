@@ -19,6 +19,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TOKEN = 'tok-' + Math.random().toString(36).slice(2);
 const MINUTE = 60000;
 
+{
+  const previous = process.env.PR_REVIEW_MCP_URL;
+  delete process.env.PR_REVIEW_MCP_URL;
+  let message = '', usedToken = false, sent = false;
+  try {
+    await M.callReviewMcpTool('review_list_prs', {}, { getToken: () => { usedToken = true; return TOKEN; }, fetchImpl: async () => { sent = true; } });
+  } catch (e) { message = e.message; }
+  must('missing review URL fails before reading a token or sending a request', /PR_REVIEW_MCP_URL/.test(message) && !usedToken && !sent);
+  message = '';
+  try { await M.callReviewMcpTool('review_post_disproval', {}, { mcpUrl: 'http://example.invalid/mcp', getToken: () => { usedToken = true; return TOKEN; }, fetchImpl: async () => { sent = true; } }); } catch (e) { message = e.message; }
+  must('insecure remote review URL fails before reading a token or sending a request', /PR_REVIEW_MCP_URL/.test(message) && !usedToken && !sent);
+  if (previous !== undefined) process.env.PR_REVIEW_MCP_URL = previous;
+}
+
 const BASE = { providers: { freebuff: true, claude: true, cursor: true, opencode: true, codex: true }, maxParallel: { claude: 1, cursor: 1, opencode: 2, codex: 2 }, projectDir: tmp, autoDispatch: { enabled: true, intervalMs: 60000, cooldownMs: 300000, maxAttempts: 2, maxTotalSessions: 30, freebuffSlots: 5, repoDirs: {} } };
 const pr = (repoName, number, extra = {}) => ({ repo: repoName, number, author: 'NomadsReach', ci: 'failure', open_findings: 0, branch: `fix-${number}`, head_sha: `sha${number}`, updated_at: new Date(Date.now() - 60 * MINUTE).toISOString(), title: `PR ${number}`, ...extra });
 
@@ -49,9 +63,19 @@ function rig({ prs = [], config = {}, tasks = [], dirs = true, failAdd = [] } = 
     },
   };
   const exists = p => dirs === true ? true : !!dirs && dirs.includes(p);
-  const d = M.createAutoDispatcher({ tasks: tasksApi, getConfig: () => cfg, fetchImpl, getToken: () => `${TOKEN}${calls.token++ ? `-${calls.token}` : ''}`, now: () => clock.t, stateFile: path.join(dir, 'state.json'), boardFile: path.join(dir, 'board.jsonl'), exists, mcpUrl: 'http://review.invalid/mcp' });
+  const d = M.createAutoDispatcher({ tasks: tasksApi, getConfig: () => cfg, fetchImpl, getToken: () => `${TOKEN}${calls.token++ ? `-${calls.token}` : ''}`, now: () => clock.t, stateFile: path.join(dir, 'state.json'), boardFile: path.join(dir, 'board.jsonl'), exists, mcpUrl: 'https://example.invalid/mcp' });
   const board = () => { try { return fs.readFileSync(path.join(dir, 'board.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
   return { d, rows, calls, world, clock, cfg, board, stateFile: path.join(dir, 'state.json') };
+}
+
+{
+  const previous = process.env.PR_REVIEW_MCP_URL;
+  delete process.env.PR_REVIEW_MCP_URL;
+  let usedToken = false, sent = false;
+  const d = M.createAutoDispatcher({ tasks: { list: () => [] }, getConfig: () => BASE, getToken: () => { usedToken = true; return TOKEN; }, fetchImpl: async () => { sent = true; }, stateFile: path.join(tmp, 'missing-url.json') });
+  const result = await d.poll();
+  must('dispatcher reports missing review URL without reading a token or sending a request', /PR_REVIEW_MCP_URL/.test(result.lastError) && !usedToken && !sent);
+  if (previous !== undefined) process.env.PR_REVIEW_MCP_URL = previous;
 }
 
 console.log('filtering');
@@ -80,7 +104,7 @@ console.log('poller, token and state');
   r.clock.t += 5 * MINUTE;
   await r.d.poll();
   must('token is re-read after 4 minutes', r.calls.token === 3);
-  must('MCP tool names and arguments', r.calls.fetch.every(c => c.tool === 'review_list_prs') && r.calls.fetch[0].url === 'http://review.invalid/mcp');
+  must('MCP tool names and arguments', r.calls.fetch.every(c => c.tool === 'review_list_prs') && r.calls.fetch[0].url === 'https://example.invalid/mcp');
   must('token never reaches the snapshot or the state file', !JSON.stringify(r.d.snapshot()).includes(TOKEN) && !fs.readFileSync(r.stateFile, 'utf8').includes(TOKEN));
   const bad = rig({ prs: [pr('a/b', 1)] });
   bad.world.status = 500;
@@ -124,6 +148,10 @@ console.log('lock, cooldown, cap, escalation, reset');
   r.clock.t += 6 * MINUTE;
   await r.d.poll();
   must('escalated PR is left alone and not re-posted', r.calls.added.length === 2 && r.board().length === 1);
+  r.world.prs = [pr('a/b', 1, { ci: 'pending', open_findings: 1, updated_at: new Date(r.clock.t).toISOString() })];
+  r.clock.t += 6 * MINUTE;
+  await r.d.poll();
+  must('reason and metadata changes do not reset an escalation', r.calls.added.length === 2 && r.d.snapshot().tracked['a/b#1'].escalatedAt);
   r.world.prs = [pr('a/b', 1, { ci: 'success' })];
   await r.d.poll();
   const g = r.d.snapshot().tracked['a/b#1'];
@@ -170,7 +198,7 @@ console.log('lock, cooldown, cap, escalation, reset');
   r.world.prs = [pr('a/b', 1)];
   await r.d.poll();
   must('failure, pending, failure still reaches the cap and escalates', r.calls.added.length === 2 && r.d.snapshot().tracked['a/b#1'].escalatedAt && r.board().length === 1, JSON.stringify(r.d.snapshot().tracked['a/b#1']));
-  const again = M.createAutoDispatcher({ tasks: { list: () => r.rows, get: id => r.rows.find(t => t.id === id), add: () => { throw new Error('must not add'); } }, getConfig: () => r.cfg, fetchImpl: async () => ({ status: 200, ok: true, headers: new Headers(), text: async () => JSON.stringify({ result: { content: [{ type: 'text', text: JSON.stringify([pr('a/b', 1)]) }] } }) }), getToken: () => TOKEN, now: () => r.clock.t, stateFile: r.stateFile, boardFile: path.join(tmp, 'again.jsonl') });
+  const again = M.createAutoDispatcher({ mcpUrl: 'https://example.invalid/mcp', tasks: { list: () => r.rows, get: id => r.rows.find(t => t.id === id), add: () => { throw new Error('must not add'); } }, getConfig: () => r.cfg, fetchImpl: async () => ({ status: 200, ok: true, headers: new Headers(), text: async () => JSON.stringify({ result: { content: [{ type: 'text', text: JSON.stringify([pr('a/b', 1)]) }] } }) }), getToken: () => TOKEN, now: () => r.clock.t, stateFile: r.stateFile, boardFile: path.join(tmp, 'again.jsonl') });
   must('attempts and escalation survive a restart', again.snapshot().tracked['a/b#1'].attempts === 2 && !!again.snapshot().tracked['a/b#1'].escalatedAt);
   await again.poll();
   must('a restarted dispatcher does not dispatch an escalated PR', again.snapshot().escalatedCount === 1);
@@ -179,19 +207,23 @@ console.log('lock, cooldown, cap, escalation, reset');
   const r = rig({ prs: [pr('a/b', 1)] });
   await r.d.poll();
   r.rows[0].status = 'interrupted';
+  r.rows[0].orphanPid = process.pid;
   r.clock.t += 10 * MINUTE;
   await r.d.poll();
-  must('an interrupted task still holds the PR lock', r.calls.added.length === 1 && r.d.snapshot().queue[0].status === 'active');
+  must('an interrupted task with an orphan still holds the PR lock', r.calls.added.length === 1 && r.d.snapshot().queue[0].status === 'active');
+  r.rows[0].orphanPid = 2147483647;
+  await r.d.poll();
+  must('an interrupted task does not block re-dispatch after cooldown', r.calls.added.length === 2 && r.d.snapshot().queue[0].status === 'dispatched');
   const bad = rig({ prs: { oops: true } });
   const s = await bad.d.poll();
   must('an unknown response shape is an error, not an empty list', /unknown PR list shape/.test(s.lastError ?? '') && bad.calls.added.length === 0);
   const twice = rig({ prs: [pr('a/b', 1)] });
   twice.world.status = 401;
   twice.calls.token = 0;
-  const failing = M.createAutoDispatcher({ tasks: { list: () => [], get: () => null, add: () => { throw new Error('no'); } }, getConfig: () => twice.cfg, fetchImpl: async () => { twice.calls.fetch.push(1); return { status: 401, ok: false, headers: new Headers(), text: async () => '' }; }, getToken: () => TOKEN, stateFile: path.join(tmp, 'twice.json'), boardFile: path.join(tmp, 'twice.jsonl') });
+  const failing = M.createAutoDispatcher({ mcpUrl: 'https://example.invalid/mcp', tasks: { list: () => [], get: () => null, add: () => { throw new Error('no'); } }, getConfig: () => twice.cfg, fetchImpl: async () => { twice.calls.fetch.push(1); return { status: 401, ok: false, headers: new Headers(), text: async () => '' }; }, getToken: () => TOKEN, stateFile: path.join(tmp, 'twice.json'), boardFile: path.join(tmp, 'twice.jsonl') });
   const t = await failing.poll();
   must('a second 401 stops with an error and no retry loop', /HTTP 401/.test(t.lastError ?? '') && twice.calls.fetch.length === 2);
-  const sse = M.createAutoDispatcher({ tasks: { list: () => [], get: () => null, add: () => { throw new Error('no'); } }, getConfig: () => twice.cfg, fetchImpl: async () => ({ status: 200, ok: true, headers: new Headers({ 'content-type': 'text/event-stream' }), text: async () => ['event: message', 'data: ' + JSON.stringify({ result: { structuredContent: { prs: [pr('a/b', 1)] } } }), ''].join(String.fromCharCode(10)) }), getToken: () => TOKEN, stateFile: path.join(tmp, 'sse.json'), boardFile: path.join(tmp, 'sse.jsonl') });
+  const sse = M.createAutoDispatcher({ mcpUrl: 'https://example.invalid/mcp', tasks: { list: () => [], get: () => null, add: () => { throw new Error('no'); } }, getConfig: () => twice.cfg, fetchImpl: async () => ({ status: 200, ok: true, headers: new Headers({ 'content-type': 'text/event-stream' }), text: async () => ['event: message', 'data: ' + JSON.stringify({ result: { structuredContent: { prs: [pr('a/b', 1)] } } }), ''].join(String.fromCharCode(10)) }), getToken: () => TOKEN, stateFile: path.join(tmp, 'sse.json'), boardFile: path.join(tmp, 'sse.jsonl') });
   const q = await sse.poll();
   must('an event-stream reply with structuredContent is read', q.queue.length === 1 && !q.lastError, JSON.stringify(q));
   const corrupt = path.join(tmp, 'corrupt.json');
