@@ -11,14 +11,14 @@ const config = { setupDone: true, providers: Object.fromEntries(names.map(name =
 const setup = { config, providers, root: '/workspace', prereqs: { runtime: { ok: true, detail: '/runtime', registered: true }, node: { ok: true, detail: 'Node 22' }, git: { ok: true, detail: 'git' } }, hook: { installed: true }, tools: { register: true } };
 const now = Date.now(), stamp = new Date(now).toISOString();
 const task = { id: 'example-task', title: 'Director task with a readable title', status: 'cancelled', role: 'orchestrator', kind: 'code', provider: 'codex', ranOn: 'codex', model: 'example-model', cwd: '/workspace/git/example-task', createdAt: stamp, startedAt: stamp, endedAt: stamp, note: 'Stopped with its goal.' };
-const runningTask = { ...task, id: 'running-task', title: 'Running task example', status: 'running', role: 'worker', endedAt: null };
+const runningTask = { ...task, id: 'running-task', title: 'Fix PR example/repo#12', status: 'running', role: 'worker', endedAt: null };
 const session = { id: 'example-session', provider: 'codex', title: 'Example session', model: 'example-model', cwd: '/workspace/project', mtime: now, live: 'recent', liveWhy: 'Recent activity', archived: false };
 const sessions = [session, { ...session, id: 'auto-done-0', title: 'Auto archived session', live: 'finished', archived: true, autoArchived: true, mtime: now - 60000 }, ...Array.from({ length: 26 }, (_, i) => ({ ...session, id: `finished-${i}`, title: `Finished session ${i}`, live: 'finished', mtime: now - i - 1000 }))];
 const archivedFixture = new Set(), archiveRequests = [];
 const pullRequest = { number: 12, title: 'A pull request with a descriptive title', url: 'https://example.com/pr/12', head: 'example-branch', headSha: '1234567', headShaFull: '123456789', evidence: { ci: 'passing', review: 'approved' }, ci: { state: 'passing', pass: 1, fail: 0, pending: 0 }, updatedAt: stamp };
 let autoDispatch = { enabled: false, queueCount: 2, activeCount: 3, escalatedCount: 0, lastPollAt: stamp, lastError: null, queue: [], tracked: {} };
 let orch = { orchestrator: { mode: 'orchestrated', provider: 'codex' }, team: [], workerModels: {}, efforts: { codex: ['low', 'high'] } };
-let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Running task example', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
+let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Fix PR example/repo#12', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
 const initialTeamItems = teamItems.map(item => ({ ...item }));
 let pendingRepoStatus = 'checking';
 const reply = pathname => ({
@@ -162,6 +162,10 @@ try {
       }
       if (tab === 'home') {
         assert.equal(await page.locator('.overview-metric').count(), 3);
+        const activePr = page.locator('.overview-prs .active-pr');
+        assert.equal(await activePr.count(), 1);
+        assert.equal(await activePr.locator('a').getAttribute('href'), 'https://github.com/example/repo/pull/12');
+        assert.ok((await activePr.textContent()).includes('Fix PR example/repo#12'));
         await page.getByRole('button', { name: /Open Director/ }).first().waitFor({ state: 'visible' });
         await page.getByText('Example session', { exact: true }).waitFor({ state: 'visible' });
         await page.getByRole('button', { name: /Example session/ }).focus();

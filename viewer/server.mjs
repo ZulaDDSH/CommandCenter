@@ -367,6 +367,7 @@ const disprovalPrStatus = createDisprovalStatus(async repo => {
   }));
   return callReviewMcpTool('review_list_prs', { repo }, { token });
 });
+let historyRepoCache = null;
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), q = k => u.searchParams.get(k) ?? '';
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) return send(res, 421, 'wrong host', 'text/plain');
@@ -649,14 +650,19 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/diff') return send(res, 200, fileDiff(q('slug'), q('file')), 'text/plain; charset=utf-8');
     if (u.pathname === '/sessions') return send(res, 200, allSessions());
     if (u.pathname === '/commit-history') {
-      const repos = await repositories([...tasks.list(), { cwd: config().projectDir }]);
+      if (!historyRepoCache || historyRepoCache.until < Date.now()) {
+        const pending = repositories([...tasks.list(), { cwd: config().projectDir }]);
+        historyRepoCache = { until: Date.now() + 15000, pending };
+        pending.catch(() => { if (historyRepoCache?.pending === pending) historyRepoCache = null; });
+      }
+      const repos = await historyRepoCache.pending;
       const key = q('repo');
       if (!key) return send(res, 200, { repositories: repos.map(({ key, dir }) => ({ key, dir })) });
       const repo = repos.find(r => r.key === key);
       if (!repo) return send(res, 404, { error: 'Repository is no longer available.' });
       const page = Number(q('page') || 0);
       if (!Number.isSafeInteger(page) || page < 0 || page > 1000000) return send(res, 400, { error: 'Invalid page.' });
-      try { return send(res, 200, await commitHistory(repo, tasks.list(), page)); }
+      try { return send(res, 200, await commitHistory(repo, tasks.list(), page, { defer: true, refresh: q('refresh') === '1' })); }
       catch (e) { return send(res, 500, { error: `Could not read commit history: ${e.message}` }); }
     }
     if (u.pathname === '/team-feed') return send(res, 200, teamFeed());
