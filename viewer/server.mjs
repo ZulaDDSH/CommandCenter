@@ -569,7 +569,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/diff') return send(res, 200, fileDiff(q('slug'), q('file')), 'text/plain; charset=utf-8');
     if (u.pathname === '/sessions') return send(res, 200, allSessions());
     if (u.pathname === '/commit-history') {
-      const repos = await repositories(tasks.list());
+      const repos = await repositories([...tasks.list(), { cwd: config().projectDir }]);
       const key = q('repo');
       if (!key) return send(res, 200, { repositories: repos.map(({ key, dir }) => ({ key, dir })) });
       const repo = repos.find(r => r.key === key);

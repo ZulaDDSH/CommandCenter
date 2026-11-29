@@ -231,6 +231,24 @@ PAGES.setup = async el => {
 };
 
 let dbusy = false, dlast = null;
+async function loadDebugLogs(root) {
+  const select = root.querySelector('#pg-log-task'), output = root.querySelector('#pg-log-output');
+  try {
+    const result = await getJson('/tasks?brief=1');
+    const rows = result.tasks.filter(t => t.startedAt).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+    const previous = select.value;
+    select.innerHTML = '<option value="">Choose a task</option>' + rows.map(t => `<option value="${esc(t.id)}">${esc(t.title || t.id)} · ${esc(t.status)} · ${esc(t.startedAt)}</option>`).join('');
+    if (rows.some(t => t.id === previous)) select.value = previous;
+    if (!rows.length) output.textContent = 'No task logs are available yet.';
+  } catch (e) { output.textContent = `Could not load tasks: ${e.message}`; }
+}
+async function showDebugLog(root) {
+  const id = root.querySelector('#pg-log-task').value, output = root.querySelector('#pg-log-output');
+  if (!id) { output.textContent = 'Choose a task to view its recent output.'; return; }
+  output.textContent = 'Loading log...';
+  try { const data = await getJson('/task-log?id=' + encodeURIComponent(id)); if (root.querySelector('#pg-log-task').value === id) output.textContent = data.log || 'This task has no recorded output.'; }
+  catch (e) { output.textContent = `Could not load log: ${e.message}`; }
+}
 const fixHtml = (f, i) => {
   if (!f) return '';
   const m = /^Run: ([\s\S]*)$/.exec(f);
@@ -264,14 +282,17 @@ async function runDebug(root) {
 PAGES.debug = async el => {
   if (!mine(el, 'pg-debug')) {
     el.innerHTML = `<div class="pg" id="pg-debug"><h2>Debug</h2><p class="pg-hint">Checks that everything the Command Center needs is in place. Each failing row says how to fix it.</p>
-<div class="pg-row"><button class="pill" data-run-debug="1">Run checks</button><button class="pill" data-copy-all="1">Copy all as text</button><span id="pg-dst"></span></div><div id="pg-dbody">${dlast ? debugHtml(dlast) : ''}</div></div>`;
+<div class="pg-row"><button class="pill" data-run-debug="1">Run checks</button><button class="pill" data-copy-all="1">Copy all as text</button><span id="pg-dst"></span></div><div id="pg-dbody">${dlast ? debugHtml(dlast) : ''}</div><section class="debug-logs"><h3>Task logs</h3><p class="pg-hint">Recent output may contain sensitive information. Review it before sharing.</p><div class="pg-row"><label for="pg-log-task">Task</label><select id="pg-log-task"><option value="">Loading tasks...</option></select><button class="pill" data-refresh-logs>Refresh</button></div><pre id="pg-log-output">Choose a task to view its recent output.</pre></section></div>`;
     const root = el.firstElementChild;
     root.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.copy) copyText(b);
       else if (b.dataset.copyAll) { if (dlast) copyText(b, debugText(dlast)); else b.textContent = 'Run the checks first'; }
       else if (b.dataset.runDebug) runDebug(root);
+      else if (b.hasAttribute('data-refresh-logs')) loadDebugLogs(root).then(() => showDebugLog(root));
     });
+    root.querySelector('#pg-log-task').addEventListener('change', () => showDebugLog(root));
+    loadDebugLogs(root);
     runDebug(root);
   }
 };
