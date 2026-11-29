@@ -135,6 +135,14 @@ const setup = limits => { const g = mk(limits), d = dir(g); D.linkTask(g.id, d.i
   must('status: decorate adds live and why to sessions only', rows[0].live === 'recent' && rows[0].liveWhy && rows[1].live === undefined, JSON.stringify(rows));
   const doneRows = M.decorate('codex', [{ id: 'done-1', ended: true, mtime: Date.now() }]);
   must('status: finished sessions are auto-archived', doneRows[0].live === 'finished' && doneRows[0].archived === true && doneRows[0].autoArchived === true, JSON.stringify(doneRows));
+  const stoppedRows = M.decorate('codex', [{ id: 'stop-1', taskStatus: 'interrupted', mtime: Date.now() }]);
+  must('status: stopped sessions are auto-archived', stoppedRows[0].live === 'stopped' && stoppedRows[0].archived === true && stoppedRows[0].autoArchived === true, JSON.stringify(stoppedRows));
+  const orphan = M.enrichSession('codex', { id: 'stop-2', mtime: Date.now() }, { status: 'interrupted', orphanPid: process.pid });
+  must('status: interrupted sessions with a live orphan stay visible', !M.decorate('codex', [orphan])[0].archived);
+  const freebuffOrphan = M.enrichSession('freebuff', { id: 'stop-3', mtime: Date.now() }, { status: 'interrupted', orphanPid: process.pid });
+  must('status: Freebuff sessions with a live orphan stay visible', !M.decorate('freebuff', [freebuffOrphan])[0].archived);
+  M.setMeta('codex', 'stop-2', { archived: true });
+  must('status: manual archive still hides a live orphan', M.decorate('codex', [orphan])[0].archived === true);
 }
 
 console.log(failed ? `\n${failed} limits check(s) failed.` : '\nAll limits checks passed.');
