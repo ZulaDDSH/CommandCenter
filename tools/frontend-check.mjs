@@ -20,10 +20,12 @@ let autoDispatch = { enabled: false, queueCount: 2, activeCount: 3, escalatedCou
 let orch = { orchestrator: { mode: 'orchestrated', provider: 'codex' }, team: [], workerModels: {}, efforts: { codex: ['low', 'high'] } };
 let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'team', provider: 'director', taskId: 'running-task', text: 'Wave check-in sent to team.', sessionRef: { provider: 'codex', id: 'example-session' } }, { id: 'r1', kind: 'report', at: stamp, from: 'codex-running-task', to: 'director', provider: 'codex', taskId: 'running-task', title: 'Running task example', status: 'running', text: 'Working on task.', sessionRef: { provider: 'codex', id: 'example-session' } }];
 const initialTeamItems = teamItems.map(item => ({ ...item }));
+let pendingRepoStatus = 'checking';
 const reply = pathname => ({
   '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [{ from: 'director', text: 'Example board note', at: stamp }],
   '/tasks': { tasks: [task, runningTask], dispatcher: { lastTick: now } },
-  '/disprovals': [{ id: 'finding-1', repo: 'example/repo', pr: 12, findingId: 'F1', howDisproved: 'The code handles this case.', evidence: 'Verified in the example.', at: stamp }],
+  '/disprovals': [{ id: 'finding-1', repo: 'example/repo', pr: 12, findingId: 'F1', prStatus: 'verified', prOpen: true, openFindings: 1, howDisproved: 'The code handles this case.', evidence: 'Verified in the example.', at: stamp }, { id: 'finding-pending', repo: 'G-A-R-D-E-N/GardenTools', pr: 13, findingId: 'F2', prStatus: pendingRepoStatus, prOpen: pendingRepoStatus === 'verified' ? true : undefined, openFindings: pendingRepoStatus === 'verified' ? 2 : undefined, howDisproved: 'Checking example.', at: stamp }],
+  '/disprovals/pr-status': { 'G-A-R-D-E-N/GardenTools': pendingRepoStatus },
   '/director': { goals: [], needsYou: [], dispatcher: { lastTick: now }, config: {}, machines: null, github: { repo: 'example/repo', at: stamp, prs: [pullRequest] } },
   '/orch': orch, '/auto-dispatch': autoDispatch,
   '/budget': { providers: { freebuff: { enabled: true, hoursLeft: '12:00', models: [{ id: 'fb-example', name: 'Example Freebuff', workHoursLeft: 6 }] }, codex: { enabled: true, installed: true, running: 0, max: 2, windows: [{ minutes: 10080, usedPercent: 45, stale: false }] }, cursor: { enabled: true }, opencode: { enabled: true, windows: [{ name: 'rolling', usedPercent: 30 }] }, claude: { enabled: true, windows: [{ label: 'Weekly, Opus', usedPercent: 25 }] } } },
@@ -109,6 +111,7 @@ try {
     archivedFixture.clear();
     archiveRequests.length = 0;
     teamItems = initialTeamItems.map(item => ({ ...item }));
+    pendingRepoStatus = 'checking';
     config.providers.codex = true;
     config.maxParallel.codex = 2;
     orch.orchestrator = { mode: 'orchestrated', provider: 'codex' };
@@ -116,7 +119,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const pages = [['home', '#hm-root'], ['director', '#dr-root'], ['disprovals', '.dp-card'], ['sessions', '.session-table-wrap'], ['graph', '.cg-page'], ['archive', '.archive'], ['ext', '.ext'], ['guide', '#pg-guide'], ['debug', '#pg-debug'], ['setup', '#pg-setup']];
+    const pages = [['home', '#hm-root'], ['director', '#dr-root'], ['disprovals', '.dp-card[data-k="finding-1"]'], ['sessions', '.session-table-wrap'], ['graph', '.cg-page'], ['archive', '.archive'], ['ext', '.ext'], ['guide', '#pg-guide'], ['debug', '#pg-debug'], ['setup', '#pg-setup']];
     for (const [index, [tab, selector]] of pages.entries()) {
       if (index) await page.locator('#prov').evaluate(el => { el.scrollTop = el.scrollHeight; });
       if (tab === 'sessions') await page.route('**/sessions', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); }, { times: 1 });
@@ -134,9 +137,13 @@ try {
       const overflow = await page.locator('#prov').evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }));
       assert.ok(overflow.scroll <= overflow.width + 1, `${tab} overflows at ${width}px: ${JSON.stringify(overflow)}`);
       if (tab === 'disprovals') {
+        await page.getByText('Checking PR status').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('[data-select="finding-pending"]').count(), 0);
         await page.locator('[data-select="finding-1"]').check();
         assert.match(await page.locator('#dp-send-selected').innerText(), /1/);
         await page.locator('#dp-clear').click();
+        pendingRepoStatus = 'verified';
+        await page.locator('[data-select="finding-pending"]').waitFor({ state: 'visible', timeout: 15000 });
       }
       if (tab === 'graph') {
         await page.locator('#cg-project').fill('/workspace/project');

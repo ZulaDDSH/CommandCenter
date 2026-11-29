@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFile, execFileSync } from 'node:child_process';
 import { all as providerUsage } from '../usage/providers.mjs';
 import { pick as route } from '../route.mjs';
 import { config, saveConfig, ROOT } from '../lib/config.mjs';
@@ -12,6 +12,7 @@ import { rawLists as sessionLists, details as sessionDetails } from '../lib/sess
 import { capRows, decorate, decorateOne, enrichSession, freebuffEnded, metaFor } from '../lib/session-meta.mjs';
 import { sessionOrigin, sessionTaskResolver } from '../lib/session-origin.mjs';
 import { repositories, history as commitHistory } from '../lib/commit-history.mjs';
+import { createDisprovalStatus, disprovalPostProblem } from '../lib/disproval-status.mjs';
 import * as tasks from '../lib/tasks.mjs';
 import * as setup from '../lib/setup.mjs';
 import { listModels } from '../lib/models.mjs';
@@ -357,6 +358,15 @@ function teamFeed() {
 }
 
 const postingDisprovals = new Set();
+const DISPROVAL_REPOS = ['G-A-R-D-E-N/Garden-Engine', 'G-A-R-D-E-N/GardenTools'];
+let disprovalRowsCache = { at: 0, rows: null };
+const disprovalPrStatus = createDisprovalStatus(async repo => {
+  const token = await new Promise((resolve, reject) => execFile('gh', ['auth', 'token'], { encoding: 'utf8', timeout: 15000, windowsHide: true }, (error, stdout) => {
+    const value = String(stdout ?? '').trim();
+    if (error || !value) reject(new Error('GitHub authentication is unavailable.')); else resolve(value);
+  }));
+  return callReviewMcpTool('review_list_prs', { repo }, { token });
+});
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), q = k => u.searchParams.get(k) ?? '';
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) return send(res, 421, 'wrong host', 'text/plain');
@@ -430,6 +440,11 @@ http.createServer(async (req, res) => {
       if (short) return { repo: SHORTHAND_REPOS[short[1].toLowerCase()] || '', pr: Number(short[2]) };
       return { repo: '', pr: 0 };
     };
+    const checkDisprovalPost = (rec, allowUnverified) => {
+      if (!rec.repo || !rec.pr || !expandTags(rec.findingId).length) return 'A repository, pull request, and valid finding tag are required.';
+      const status = DISPROVAL_REPOS.includes(rec.repo) ? disprovalPrStatus(rec.repo) : { status: 'unsupported', map: null };
+      return disprovalPostProblem(rec.pr, status, allowUnverified);
+    };
     const postDisprovalToPr = async (rec, checkpoint = () => {}) => {
       const tags = expandTags(rec.findingId);
       if (!rec.repo || !rec.pr || !tags.length) throw new Error('repo, pr, and a valid finding tag (e.g. A-F1) are required to post to PR');
@@ -452,6 +467,7 @@ http.createServer(async (req, res) => {
       return url;
     };
     const saveDisprovalUpdates = updates => {
+      disprovalRowsCache = { at: 0, rows: null };
       const file = path.join(ROOT, 'state', 'disprovals.jsonl');
       let existing = [];
       try { existing = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
@@ -467,6 +483,15 @@ http.createServer(async (req, res) => {
       let rows = [];
       try { rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
       const known = new Set(rows.flatMap(r => [r.id, r.sourceKey]).filter(Boolean));
+      const handledTags = new Set();
+      for (const r of rows) {
+        if (!r.repo || !r.pr) continue;
+        if (r.postedToPr || r.dismissed) {
+          for (const t of expandTags(r.findingId)) handledTags.add(`${r.repo}#${r.pr}:${t}`);
+          if (r.findingId) handledTags.add(`${r.repo}#${r.pr}:${String(r.findingId).toUpperCase()}`);
+        }
+      }
+      const scrapedByKey = new Map();
       try {
         for (const fn of fs.readdirSync(REPORTS()).filter(f => f.endsWith('.md'))) {
           const fp = path.join(REPORTS(), fn);
@@ -481,8 +506,13 @@ http.createServer(async (req, res) => {
             const fid = line.match(/\b([A-Z]-)?F\d+\b/)?.[0] ?? '';
             const key = `${fn}:${fid}:${line.slice(0, 40)}`;
             if (known.has(key)) continue;
-            known.add(key);
-            rows.push({
+            if (ref.repo && ref.pr && fid) {
+              const tags = expandTags(fid);
+              if (handledTags.has(`${ref.repo}#${ref.pr}:${fid.toUpperCase()}`) || (tags.length && tags.every(t => handledTags.has(`${ref.repo}#${ref.pr}:${t}`)))) continue;
+            }
+            const cleaned = line.replace(/^[-*\s#]+/, '').trim().slice(0, 1000);
+            const dedupeKey = ref.repo && ref.pr && fid ? `${ref.repo}#${ref.pr}:${fid.toUpperCase()}` : key;
+            const cand = {
               id: key,
               sourceKey: key,
               at: st.mtime.toISOString(),
@@ -490,18 +520,61 @@ http.createServer(async (req, res) => {
               pr: ref.pr,
               findingId: fid,
               claim: '',
-              howDisproved: line.replace(/^[-*\s]+/, '').trim().slice(0, 1000),
+              howDisproved: cleaned,
               evidence: `Report: ${fp}`,
               by: 'worker',
-            });
+              occurrences: 1,
+            };
+            const prev = scrapedByKey.get(dedupeKey);
+            if (!prev) {
+              scrapedByKey.set(dedupeKey, cand);
+            } else {
+              const prevMs = Date.parse(prev.at || 0);
+              const candMs = Date.parse(cand.at || 0);
+              const keepCand = candMs > prevMs + 60_000 || (Math.abs(candMs - prevMs) <= 60_000 && cand.howDisproved.length > prev.howDisproved.length);
+              if (keepCand) {
+                cand.occurrences = (prev.occurrences || 1) + 1;
+                scrapedByKey.set(dedupeKey, cand);
+              } else {
+                prev.occurrences = (prev.occurrences || 1) + 1;
+              }
+            }
           }
         }
       } catch {}
+      for (const r of scrapedByKey.values()) rows.push(r);
       rows.sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
       return rows;
     };
+    const enrichDisprovals = rows => {
+      const statuses = new Map(DISPROVAL_REPOS.map(repo => [repo, disprovalPrStatus(repo)]));
+      return rows.map(r => {
+        if (!r.repo || !r.pr) return r;
+        const status = statuses.get(r.repo);
+        if (!status) return { ...r, prStatus: 'unsupported' };
+        if (status.status !== 'verified') return { ...r, prStatus: status.status };
+        const info = status.map.get(Number(r.pr));
+        return info ? { ...r, ...info, prOpen: true, prStatus: info.openFindings == null ? 'invalid' : 'verified' } : { ...r, prOpen: false, openFindings: 0, prStatus: 'verified' };
+      });
+    };
     if (u.pathname === '/disprovals/post-all' && req.method === 'POST') {
       return send(res, 410, { error: 'Select and send reviewed disprovals from the Disprovals page.' });
+    }
+    if (u.pathname === '/disprovals/dismiss' && req.method === 'POST') {
+      let b;
+      try { b = JSON.parse((await readBody(req, 32000)).trim() || '{}'); } catch { return send(res, 400, { error: 'invalid json' }); }
+      const ids = Array.isArray(b.ids) ? b.ids : (b.id ? [b.id] : []);
+      if (!ids.length) return send(res, 400, { error: 'id or ids required' });
+      const byId = new Map(loadDisprovals().map(r => [r.id, r]));
+      const now = new Date().toISOString();
+      const updates = [];
+      for (const id of ids) {
+        const rec = byId.get(id);
+        if (!rec || rec.postedToPr) continue;
+        updates.push({ ...rec, dismissed: true, dismissedAt: now });
+      }
+      if (updates.length) saveDisprovalUpdates(updates);
+      return send(res, 200, { ok: true, dismissed: updates.length });
     }
     if (u.pathname === '/disprovals/post' && req.method === 'POST') {
       let b;
@@ -510,6 +583,9 @@ http.createServer(async (req, res) => {
       const rec = loadDisprovals().find(r => r.id === b.id);
       if (!rec) return send(res, 404, { error: 'disproval not found' });
       if (rec.postedToPr) return send(res, 409, { error: 'This disproval was already sent.' });
+      if (rec.dismissed) return send(res, 409, { error: 'This disproval was dismissed.' });
+      const statusError = checkDisprovalPost(rec, b.allowUnverified === true);
+      if (statusError) return send(res, 409, { error: statusError });
       postingDisprovals.add(b.id);
       try {
         const url = await postDisprovalToPr(rec, (postedTags, prCommentUrl) => {
@@ -540,6 +616,8 @@ http.createServer(async (req, res) => {
       };
       if (b.postToPr === true && rec.repo && rec.pr && rec.findingId) {
         try {
+          const statusError = checkDisprovalPost(rec, b.allowUnverified === true);
+          if (statusError) throw new Error(statusError);
           rec.prCommentUrl = await postDisprovalToPr(rec);
           rec.postedToPr = true;
           rec.postedAt = new Date().toISOString();
@@ -548,9 +626,14 @@ http.createServer(async (req, res) => {
       const file = path.join(ROOT, 'state', 'disprovals.jsonl');
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.appendFileSync(file, JSON.stringify(rec) + '\n');
+      disprovalRowsCache = { at: 0, rows: null };
       return send(res, 201, rec);
     }
-    if (u.pathname === '/disprovals') return send(res, 200, loadDisprovals());
+    if (u.pathname === '/disprovals/pr-status') return send(res, 200, Object.fromEntries(DISPROVAL_REPOS.map(repo => [repo, disprovalPrStatus(repo).status])));
+    if (u.pathname === '/disprovals') {
+      if (!disprovalRowsCache.rows || Date.now() - disprovalRowsCache.at >= 10000) disprovalRowsCache = { at: Date.now(), rows: loadDisprovals() };
+      return send(res, 200, enrichDisprovals(disprovalRowsCache.rows));
+    }
     if (u.pathname === '/fb-model' && req.method === 'POST') {
       const key = q('key');
       let rows = [];

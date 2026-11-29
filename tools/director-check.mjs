@@ -298,6 +298,14 @@ try {
   fs.writeFileSync(path.join(app, 'state', 'disprovals.jsonl'), JSON.stringify(savedDisproval) + '\n');
   const duplicate = await postJson(port1, '/disprovals/post', { id: savedDisproval.id });
   must('a sent disproval cannot be sent again', duplicate.status === 409);
+  const uncheckedDisproval = { id: 'unchecked', repo: 'example/repo', pr: 2, findingId: 'F2', howDisproved: 'checked' };
+  fs.appendFileSync(path.join(app, 'state', 'disprovals.jsonl'), JSON.stringify(uncheckedDisproval) + '\n');
+  const refusedUnchecked = await postJson(port1, '/disprovals/post', { id: uncheckedDisproval.id });
+  must('an unverified disproval requires explicit confirmation', refusedUnchecked.status === 409 && /unavailable/i.test(refusedUnchecked.body?.error || ''));
+  const dismissedDisproval = await postJson(port1, '/disprovals/dismiss', { id: uncheckedDisproval.id });
+  must('a disproval can be dismissed', dismissedDisproval.status === 200 && dismissedDisproval.body?.dismissed === 1);
+  const refusedDismissed = await postJson(port1, '/disprovals/post', { id: uncheckedDisproval.id, allowUnverified: true });
+  must('a dismissed disproval cannot be sent', refusedDismissed.status === 409 && /dismissed/i.test(refusedDismissed.body?.error || ''));
 
   const usage = await http(port1, '/usage?p=route');
   must('GET /usage?p=route returns JSON', usage.status === 200 && !!usage.body, `HTTP ${usage.status}`);

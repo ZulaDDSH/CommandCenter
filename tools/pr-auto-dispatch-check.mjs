@@ -335,6 +335,10 @@ console.log('routes and timer');
   const on = await post({ enabled: true });
   must('POST enabled:true saves, starts a poll and returns the snapshot', on.code === 200 && on.body.enabled === true && r.cfg.autoDispatch.enabled === true && r.calls.added.length === 1 && on.body.queue.length === 1 && on.body.lastPollAt, JSON.stringify(on.body));
   must('the 60 s timer runs only while enabled', r.d.timerRunning() === true);
+  const beforeResetCalls = r.calls.fetch.length;
+  const resetResponse = await fetch(`${url}/reset`, { method: 'POST', body: JSON.stringify({ key: 'a/b#1', poll: false }) });
+  const resetBody = await resetResponse.json();
+  must('reset clears the tracked attempt without polling', resetResponse.status === 200 && resetBody.reset === 1 && resetBody.tracked['a/b#1']?.attempts === 0 && r.calls.fetch.length === beforeResetCalls);
   const offAgain = await post({ enabled: false });
   must('POST enabled:false saves and clears the timer', offAgain.body.enabled === false && r.d.timerRunning() === false);
   must('a bad body is refused', (await post('{bad')).code === 400 && (await post({ enabled: 'yes' })).code === 400 && (await post({ maxAttempts: 0 })).code === 400);
@@ -415,7 +419,7 @@ console.log('live review payload shapes and repoDirs case-insensitivity');
   const added = r.calls.added[0];
   must('pull_requests wrapper parses cleanly with zero lastError', snap.lastError === null && r.calls.added.length === 1, snap.lastError ?? '');
   must('models map flattens open findings using path:line and skips resolved', added && /sonnet F7/.test(added.text) && /opencw\/VatsScene\.cs:41/.test(added.text) && /Centred pick/.test(added.text) && !/Already fixed/.test(added.text), added?.text ?? '');
-  must('repoDirs matches repo case-insensitively and branchless prompt includes gh pr view', added?.cwd === customDir && /gh pr view 1588 --repo G-A-R-D-E-N\/Garden-Engine/.test(added?.text ?? ''), JSON.stringify(added));
+  must('repoDirs matches repo case-insensitively and branchless prompt requests the PR head', added?.cwd === customDir && /Resolve the pull request branch/.test(added?.text ?? '') && /detached HEAD/.test(added?.text ?? ''), JSON.stringify(added));
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }
