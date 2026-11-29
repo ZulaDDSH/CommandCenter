@@ -399,7 +399,20 @@ http.createServer(async (req, res) => {
       if (u.searchParams.has('json')) return send(res, 200, notes);
       return send(res, 200, notes.map(n => `[${n.at}] ${n.from}: ${n.text}`).join('\n\n') || 'The board is empty.', 'text/plain; charset=utf-8');
     }
-    const normalizeTag = fid => /^[A-Z]-F\d+$/i.test(fid) ? fid.toUpperCase() : /^F\d+$/i.test(fid) ? `A-${fid.toUpperCase()}` : fid;
+    const expandTags = fid => {
+      const s = String(fid ?? '').trim(), out = [];
+      let prefix = '';
+      for (const part of s.split(/[\s,/]+/).filter(Boolean)) {
+        const m = part.match(/^([A-Z]-)?F(\d+)$/i);
+        if (m) {
+          prefix = (m[1] || 'A-').toUpperCase();
+          out.push(`${prefix}F${m[2]}`);
+        } else if (/^\d+$/.test(part) && prefix) {
+          out.push(`${prefix}F${part}`);
+        }
+      }
+      return [...new Set(out)];
+    };
     const SHORTHAND_REPOS = {
       gt: 'G-A-R-D-E-N/GardenTools',
       gardentools: 'G-A-R-D-E-N/GardenTools',
@@ -416,17 +429,21 @@ http.createServer(async (req, res) => {
       return { repo: '', pr: 0 };
     };
     const postDisprovalToPr = async rec => {
-      if (!rec.repo || !rec.pr || !rec.findingId) throw new Error('repo, pr, and findingId are required to post to PR');
-      const tag = normalizeTag(rec.findingId);
+      const tags = expandTags(rec.findingId);
+      if (!rec.repo || !rec.pr || !tags.length) throw new Error('repo, pr, and a valid finding tag (e.g. A-F1) are required to post to PR');
       const summary = rec.howDisproved.replace(/\s+/g, ' ').slice(0, 260);
-      const out = await callReviewMcpTool('review_post_disproval', {
-        repo: rec.repo,
-        number: Number(rec.pr),
-        tag,
-        summary,
-        evidence: rec.evidence ? rec.evidence.slice(0, 1500) : '',
-      });
-      return String(out?.url ?? '');
+      let url = '';
+      for (const tag of tags) {
+        const out = await callReviewMcpTool('review_post_disproval', {
+          repo: rec.repo,
+          number: Number(rec.pr),
+          tag,
+          summary,
+          evidence: rec.evidence ? rec.evidence.slice(0, 1500) : '',
+        });
+        if (out?.url) url = String(out.url);
+      }
+      return url;
     };
     const saveDisprovalUpdates = updates => {
       const file = path.join(ROOT, 'state', 'disprovals.jsonl');
@@ -464,7 +481,7 @@ http.createServer(async (req, res) => {
               at: st.mtime.toISOString(),
               repo: ref.repo,
               pr: ref.pr,
-              findingId: fid || fn.replace(/\.md$/, ''),
+              findingId: fid,
               claim: '',
               howDisproved: line.replace(/^[-*\s]+/, '').trim().slice(0, 1000),
               evidence: `Report: ${fp}`,
@@ -478,7 +495,7 @@ http.createServer(async (req, res) => {
     };
     if (u.pathname === '/disprovals/post-all' && req.method === 'POST') {
       const all = loadDisprovals();
-      const targets = all.filter(r => !r.postedToPr && r.repo && r.pr && r.findingId);
+      const targets = all.filter(r => !r.postedToPr && r.repo && r.pr && expandTags(r.findingId).length > 0);
       const updates = [];
       const results = [];
       for (const rec of targets) {
