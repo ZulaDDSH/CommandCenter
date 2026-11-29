@@ -18,7 +18,7 @@ body.other #prov{padding:36px clamp(20px,4vw,64px) 70px}
 .home-page .tk-h{margin-top:28px;color:var(--fg);font-size:15px}
 .setup-intro,.guide-start,.archive-side{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px}
 .session-summary{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0 0 14px}
-.setup-intro{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:24px}.setup-intro b,.setup-intro span{display:block}.setup-intro span{color:var(--dim);font-size:13px;margin-top:5px}.setup-intro .pg-chips{margin:0}
+.setup-intro{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:24px}.setup-intro>div:first-child>b,.setup-intro>div:first-child>span{display:block}.setup-intro>div:first-child>span{color:var(--dim);font-size:13px;margin-top:5px}.setup-intro .pg-chips{margin:0}
 .setup-page .pg-card{border:1px solid var(--line);border-radius:12px;padding:20px}.setup-page .pg-card.off{opacity:.8}.setup-page .pg-card:hover{border-color:var(--line2)}
 .setup-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:24px;align-items:start}
 .setup-section,.guide-topic{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}

@@ -22,6 +22,7 @@ let teamItems = [{ id: 'b1', kind: 'board', at: stamp, from: 'director', to: 'te
 const reply = pathname => ({
   '/api': [], '/setup': setup, '/setup/folders': { repos: [] }, '/models': { codex: [{ id: 'example-model', name: 'Example Model' }] }, '/board': [{ from: 'director', text: 'Example board note', at: stamp }],
   '/tasks': { tasks: [task, runningTask], dispatcher: { lastTick: now } },
+  '/disprovals': [{ id: 'finding-1', repo: 'example/repo', pr: 12, findingId: 'F1', howDisproved: 'The code handles this case.', evidence: 'Verified in the example.', at: stamp }],
   '/director': { goals: [], needsYou: [], dispatcher: { lastTick: now }, config: {}, machines: null, github: { repo: 'example/repo', at: stamp, prs: [pullRequest] } },
   '/orch': orch, '/auto-dispatch': autoDispatch,
   '/budget': { providers: { freebuff: { enabled: true, hoursLeft: '12:00', models: [{ id: 'fb-example', name: 'Example Freebuff', workHoursLeft: 6 }] }, codex: { enabled: true, installed: true, running: 0, max: 2, windows: [{ minutes: 10080, usedPercent: 45, stale: false }] }, cursor: { enabled: true }, opencode: { enabled: true, windows: [{ name: 'rolling', usedPercent: 30 }] }, claude: { enabled: true, windows: [{ label: 'Weekly, Opus', usedPercent: 25 }] } } },
@@ -113,10 +114,11 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const pages = [['home', '#hm-root'], ['director', '#dr-root'], ['sessions', '.session-table-wrap'], ['graph', '.cg-page'], ['archive', '.archive'], ['ext', '.ext'], ['guide', '#pg-guide'], ['debug', '#pg-debug'], ['setup', '#pg-setup']];
+    const pages = [['home', '#hm-root'], ['director', '#dr-root'], ['disprovals', '.dp-card'], ['sessions', '.session-table-wrap'], ['graph', '.cg-page'], ['archive', '.archive'], ['ext', '.ext'], ['guide', '#pg-guide'], ['debug', '#pg-debug'], ['setup', '#pg-setup']];
     for (const [index, [tab, selector]] of pages.entries()) {
       if (index) await page.locator('#prov').evaluate(el => { el.scrollTop = el.scrollHeight; });
-      await page.locator(`#tabs [data-t="${tab}"]`).click();
+      if (width <= 700) await page.locator('#mobile-nav').selectOption(tab);
+      else await page.locator(`#tabs [data-t="${tab}"]`).click();
       await page.locator(selector).waitFor({ state: 'visible' });
       if (tab === 'ext') await page.locator('.ext .xsec').first().waitFor({ state: 'visible' });
       if (tab === 'debug') await page.locator('#pg-dbody .pg-tbl').first().waitFor({ state: 'visible' });
@@ -124,6 +126,11 @@ try {
       await page.screenshot({ path: `frontend-artifacts/${width}-${tab}.png` });
       const overflow = await page.locator('#prov').evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }));
       assert.ok(overflow.scroll <= overflow.width + 1, `${tab} overflows at ${width}px: ${JSON.stringify(overflow)}`);
+      if (tab === 'disprovals') {
+        await page.locator('[data-select="finding-1"]').check();
+        assert.match(await page.locator('#dp-send-selected').innerText(), /1/);
+        await page.locator('#dp-clear').click();
+      }
       if (tab === 'graph') {
         await page.locator('#cg-project').fill('/workspace/project');
         await page.locator('.cg-project-form button[type="submit"]').click();
@@ -226,6 +233,8 @@ try {
         }
       }
       if (tab === 'sessions') {
+        assert.equal(await page.locator('.cc-count').innerText(), '27\nunarchived sessions');
+        assert.match(await page.locator('.session-summary').innerText(), /26\s+done/);
         const tabsFit = await page.locator('.session-tabs').evaluate(el => [...el.children].every(button => button.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1));
         assert.ok(tabsFit, 'All provider tabs must fit inside their navigation');
         assert.equal(await page.getByText('Command Center tasks running now').count(), 0);
