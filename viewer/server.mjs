@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { all as providerUsage } from '../usage/providers.mjs';
 import { pick as route } from '../route.mjs';
 import { config, saveConfig, ROOT } from '../lib/config.mjs';
@@ -399,6 +399,97 @@ http.createServer(async (req, res) => {
       if (u.searchParams.has('json')) return send(res, 200, notes);
       return send(res, 200, notes.map(n => `[${n.at}] ${n.from}: ${n.text}`).join('\n\n') || 'The board is empty.', 'text/plain; charset=utf-8');
     }
+    const normalizeTag = fid => /^[A-Z]-F\d+$/i.test(fid) ? fid.toUpperCase() : /^F\d+$/i.test(fid) ? `A-${fid.toUpperCase()}` : fid;
+    const postDisprovalToPr = rec => {
+      if (!rec.repo || !rec.pr || !rec.findingId) throw new Error('repo, pr, and findingId are required to post to PR');
+      const tag = normalizeTag(rec.findingId);
+      const summary = rec.howDisproved.replace(/\s+/g, ' ').slice(0, 260);
+      const body = `${tag}: DISPROVED — ${summary}` + (rec.evidence ? `\n\nEvidence:\n\`\`\`\n${rec.evidence.slice(0, 1500)}\n\`\`\`` : '');
+      const out = execFileSync('gh', ['pr', 'comment', String(rec.pr), '--repo', rec.repo, '--body', body], { encoding: 'utf8', timeout: 20000 });
+      return out.trim().split('\n').pop()?.trim() || '';
+    };
+    const loadDisprovals = () => {
+      const file = path.join(ROOT, 'state', 'disprovals.jsonl');
+      let rows = [];
+      try { rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
+      const byId = new Map(rows.map(r => [r.id, r]));
+      try {
+        for (const fn of fs.readdirSync(REPORTS()).filter(f => f.endsWith('.md'))) {
+          const fp = path.join(REPORTS(), fn);
+          const txt = fs.readFileSync(fp, 'utf8');
+          if (!/DISPROVED/i.test(txt)) continue;
+          const st = fs.statSync(fp);
+          const m = txt.match(/(G-A-R-D-E-N\/[A-Za-z0-9_.-]+)#(\d+)/);
+          for (const line of txt.split('\n')) {
+            if (!/\bDISPROVED\b/i.test(line)) continue;
+            const fid = line.match(/\b([A-Z]-)?F\d+\b/)?.[0] ?? '';
+            const key = `${fn}:${fid}:${line.slice(0, 40)}`;
+            if (byId.has(key) || rows.some(r => r.sourceKey === key)) continue;
+            rows.push({
+              id: key,
+              sourceKey: key,
+              at: st.mtime.toISOString(),
+              repo: m?.[1] ?? '',
+              pr: Number(m?.[2] ?? 0),
+              findingId: fid || fn.replace(/\.md$/, ''),
+              claim: '',
+              howDisproved: line.replace(/^[-*\s]+/, '').trim().slice(0, 1000),
+              evidence: `Report: ${fp}`,
+              by: 'worker',
+            });
+          }
+        }
+      } catch {}
+      rows.sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
+      return rows;
+    };
+    if (u.pathname === '/disprovals/post' && req.method === 'POST') {
+      let b;
+      try { b = JSON.parse((await readBody(req, 8000)).trim() || '{}'); } catch { return send(res, 400, { error: 'invalid json' }); }
+      const rec = loadDisprovals().find(r => r.id === b.id);
+      if (!rec) return send(res, 404, { error: 'disproval not found' });
+      try {
+        const url = postDisprovalToPr(rec);
+        const updated = { ...rec, postedToPr: true, prCommentUrl: url, postedAt: new Date().toISOString() };
+        const file = path.join(ROOT, 'state', 'disprovals.jsonl');
+        let existing = [];
+        try { existing = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
+        const idx = existing.findIndex(r => r.id === updated.id || (updated.sourceKey && r.sourceKey === updated.sourceKey));
+        if (idx >= 0) existing[idx] = updated; else existing.push(updated);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, existing.map(r => JSON.stringify(r)).join('\n') + '\n');
+        return send(res, 200, updated);
+      } catch (e) { return send(res, 500, { error: String(e?.message ?? e).slice(0, 300) }); }
+    }
+    if (u.pathname === '/disprovals' && req.method === 'POST') {
+      let b;
+      try { b = JSON.parse((await readBody(req, 32000)).trim() || '{}'); } catch { return send(res, 400, { error: 'invalid json' }); }
+      const howDisproved = String(b.howDisproved ?? b.reason ?? '').trim().slice(0, 2000);
+      if (!howDisproved) return send(res, 400, { error: 'howDisproved is required' });
+      const rec = {
+        id: `disp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        at: new Date().toISOString(),
+        repo: String(b.repo ?? '').slice(0, 120),
+        pr: Number(b.pr) || 0,
+        findingId: String(b.findingId ?? '').slice(0, 60),
+        claim: String(b.claim ?? '').slice(0, 300),
+        howDisproved,
+        evidence: String(b.evidence ?? '').slice(0, 4000),
+        by: String(b.by ?? 'agent').slice(0, 60),
+      };
+      if (b.postToPr === true && rec.repo && rec.pr && rec.findingId) {
+        try {
+          rec.prCommentUrl = postDisprovalToPr(rec);
+          rec.postedToPr = true;
+          rec.postedAt = new Date().toISOString();
+        } catch (e) { rec.postError = String(e?.message ?? e).slice(0, 300); }
+      }
+      const file = path.join(ROOT, 'state', 'disprovals.jsonl');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.appendFileSync(file, JSON.stringify(rec) + '\n');
+      return send(res, 201, rec);
+    }
+    if (u.pathname === '/disprovals') return send(res, 200, loadDisprovals());
     if (u.pathname === '/fb-model' && req.method === 'POST') {
       const key = q('key');
       let rows = [];
